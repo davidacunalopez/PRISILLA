@@ -123,44 +123,32 @@ También puede restaurar un respaldo desde **Configuración → Importar respald
 
 El comando valida el respaldo y conserva una copia adicional del libro reemplazado.
 
-## Correo diario de vencimientos
+## Correos automáticos (Gmail + Vercel Cron)
 
-El script `scripts/revisar_vencimientos.py` lee el Excel y envía un correo diario únicamente si hay pólizas rojas (7 días o menos, incluidas las vencidas).
+Dos envíos, configurables en **Configuración → Notificaciones por correo** (quién recibe y cuáles están activos):
 
-### 1. Credenciales (Gmail u otro SMTP)
+- **Aviso diario** (todos los días, 7:00 hora de Costa Rica): solo si hay pólizas activas con 7 días o menos para vencer, o ya vencidas.
+- **Resumen semanal** (lunes, 6:00): pólizas por vencer en 28 días, viajes pendientes de enviar a la contadora (corte del lunes a mediodía) y cierre de la semana anterior (viajes y gasolina).
 
-1. Copie `.env.example` a `.env` (ese archivo no se comparte).
-2. Si usa Gmail:
-   - Active la verificación en 2 pasos en la cuenta de Google.
-   - Cree una [contraseña de aplicación](https://myaccount.google.com/apppasswords) (no use la contraseña normal).
-   - En `.env`:
+Los horarios están en `vercel.json` (hora UTC). En el plan Hobby de Vercel cada tarea corre una vez al día y puede atrasarse hasta una hora.
 
-```
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USER=su.correo@gmail.com
-SMTP_PASSWORD=xxxx xxxx xxxx xxxx
-ALERT_EMAIL_TO=quien.recibe@correo.com
-```
+### Puesta en marcha (una sola vez)
+1. **Contraseña de aplicación de Google** para la cuenta que envía (por ejemplo `transportesrodriguezacuna@gmail.com`): active la verificación en 2 pasos y cree la contraseña en <https://myaccount.google.com/apppasswords>. No use la contraseña normal.
+2. **Variables en Vercel** (Settings → Environment Variables) y luego *Redeploy*:
 
-3. Pruebe a mano, desde esta carpeta:
+| Variable | Valor |
+| --- | --- |
+| `SMTP_USER` | la cuenta de Gmail que envía |
+| `SMTP_PASSWORD` | la contraseña de aplicación (16 letras) |
+| `CRON_SECRET` | un texto largo y aleatorio. Vercel lo envía solo al llamar a las tareas; sin él, las tareas quedan cerradas |
+| `SUPABASE_SERVICE_ROLE_KEY` | llave de servicio de Supabase (Project Settings → API Keys). **Solo** la usan las tareas programadas, porque no hay una persona con sesión; el resto de la app sigue usando la sesión de cada usuario |
+| `ALERT_EMAIL_TO` | opcional: destinatario de respaldo si no hay correos en Configuración |
 
-```
-.venv\Scripts\python.exe scripts\revisar_vencimientos.py
-```
+3. En la aplicación: Configuración → agregue los correos que reciben los avisos, guarde y pulse **Enviar correo de prueba**.
 
-Si no hay pólizas en umbral, el script termina bien y no manda correo. Para forzar una prueba, ponga una póliza activa con fecha de fin cercana (o ya vencida) y vuelva a correrlo.
+Opcional: `APP_URL` (o el dominio de producción de Vercel, que se detecta solo) agrega un botón «Abrir la aplicación» en los correos.
 
-### 2. Tarea diaria en el Programador de tareas de Windows
-
-1. Abra **Programador de tareas** → *Crear tarea básica*.
-2. Nombre: `BITACORA — revisar vencimientos`.
-3. Desencadenador: todos los días, por ejemplo a las 07:00.
-4. Acción: *Iniciar un programa*.
-   - Programa: la ruta completa a `.venv\Scripts\python.exe` (dentro de esta carpeta).
-   - Argumentos: `scripts\revisar_vencimientos.py`
-   - *Iniciar en*: la ruta completa de esta carpeta (importante, para que encuentre `data` y `.env`).
-5. En *Condiciones*, desmarque “iniciar solo si hay alimentación de CA” si es una laptop.
+Gmail permite unos 500 correos por día, de sobra para estos avisos. Las tareas se pueden probar a mano: `GET /cron/diaria` o `/cron/semanal` con la cabecera `Authorization: Bearer <CRON_SECRET>`.
 
 ## Notas
 
@@ -176,7 +164,7 @@ La aplicación se usa **solo desde la web**: Vercel aloja la app y Supabase guar
 ### Cómo se protege
 - **Inicio de sesión obligatorio** (Supabase Auth, correo y contraseña). Las cuentas las crea un administrador; el registro público debe estar desactivado (Authentication → Sign In / Providers → «Allow new users to sign up» apagado).
 - **Perfiles**: tener cuenta no basta. Hace falta un perfil activo en la tabla `perfiles` con rol `admin` u `operadora`. Los administradores los gestionan en el menú **Usuarios**.
-- **La base de datos manda**: cada consulta viaja con el token de la persona y las políticas RLS de Postgres (`supabase/migrations`) deciden el acceso. Por eso el servidor **no usa la llave secreta (service_role)**: en Vercel solo van la URL y la llave pública.
+- **La base de datos manda**: cada consulta viaja con el token de la persona y las políticas RLS de Postgres (`supabase/migrations`) deciden el acceso. Por eso el servidor **no usa la llave secreta (service_role)** para atender a las personas: en Vercel solo van la URL y la llave pública. La llave de servicio es opcional y la usan únicamente las tareas programadas de correo.
 
 ### 1. Supabase
 1. Aplique el esquema `supabase/migrations/20261212000000_esquema_inicial.sql` (ya está aplicado en el proyecto actual). Si cambia `app/db/schema.py`, regenérelo con `python scripts/generar_sql_supabase.py`.
@@ -191,14 +179,15 @@ Importe el repositorio y defina estas **variables de entorno**:
 | `SUPABASE_URL` | `https://<proyecto>.supabase.co` |
 | `SUPABASE_ANON_KEY` | la llave pública («publishable») del proyecto |
 | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_ENABLED` | opcional: asistente de IA |
+| `SMTP_USER`, `SMTP_PASSWORD`, `CRON_SECRET`, `SUPABASE_SERVICE_ROLE_KEY` | opcional: correos automáticos (ver más abajo) |
 
-Vercel detecta FastAPI por sí solo (`app/main.py` exporta `app`); no hace falta `vercel.json`. No agregue reescrituras hacia `api/index`: la app vería la ruta reescrita y no la que pidió el navegador. `/salud` responde sin tocar la base de datos.
+Vercel detecta FastAPI por sí solo (`app/main.py` exporta `app`). `vercel.json` solo programa las tareas de correo; no agregue reescrituras hacia `api/index`: la app vería la ruta reescrita y no la que pidió el navegador. `/salud` responde sin tocar la base de datos.
 
 ### Qué cambia respecto a la versión local
 - **Datos y configuración** (rutas, tarifas, marcas, empresas) viven en Postgres, no en `basedatos.xlsx` ni `config.json`.
 - **Respaldos**: los lleva Supabase; «Importar respaldo» no aparece. **Exportar** descarga el archivo.
 - **IA**: la clave de Gemini se define en Vercel; las propuestas pendientes se guardan en la base.
-- **Alertas de vencimiento por correo** (`scripts/revisar_vencimientos.py`) siguen leyendo el Excel local; para la nube conviene un Vercel Cron (pendiente).
+- **Correos automáticos** con Vercel Cron: ver la sección «Correos automáticos».
 
 ### Estilos y scripts
 `app/static/tailwind.css` es el CSS compilado; HTMX y las fuentes están en `app/static/vendor/`. Para cambiar estilos: `npm install` una vez y luego `npm run build:css`.

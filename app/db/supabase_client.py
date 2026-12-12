@@ -10,11 +10,13 @@ y la app solo necesita unas pocas operaciones. Las llaves viven en variables de 
 Seguridad: cada consulta a la base viaja con el token de la persona que inició sesión, y las políticas RLS de
 Postgres (supabase/migrations) deciden qué puede leer o escribir según su perfil. Por eso el servidor NO necesita
 la llave de servicio. SUPABASE_SERVICE_ROLE_KEY existe solo para scripts de mantenimiento en una computadora de
-confianza (migrar el respaldo) y, si está definida, se usa únicamente cuando no hay sesión de usuario.
+confianza y para las tareas programadas (cron de correos), y SOLO se usa dentro de `con_llave_de_servicio()`:
+nunca como respaldo implícito cuando falta la sesión de una persona.
 """
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import os
 import threading
@@ -40,6 +42,22 @@ class SupabaseConflicto(SupabaseError):
 
 # Token de acceso de la persona que hace la petición actual (lo fija el middleware de sesión).
 token_actual: contextvars.ContextVar[str] = contextvars.ContextVar("token_actual", default="")
+
+# Verdadero solo dentro de con_llave_de_servicio(): tareas programadas sin una persona detrás.
+_servicio_actual: contextvars.ContextVar[bool] = contextvars.ContextVar("servicio_actual", default=False)
+
+
+@contextlib.contextmanager
+def con_llave_de_servicio():
+    """Las consultas dentro del bloque usan la llave de servicio (salta RLS). Úsese solo en tareas del servidor."""
+    if not llave_servicio():
+        raise SupabaseNoConfigurado("Falta la variable de entorno SUPABASE_SERVICE_ROLE_KEY (necesaria para las tareas programadas).")
+    marca = _servicio_actual.set(True)
+    try:
+        yield
+    finally:
+        _servicio_actual.reset(marca)
+
 
 _cliente: httpx.Client | None = None
 _candado = threading.Lock()
@@ -75,13 +93,13 @@ def llave_anonima() -> str:
 
 
 def _cabeceras_datos() -> dict:
-    """apikey pública + token del usuario. Sin usuario, solo mantenimiento con la llave de servicio."""
+    """apikey pública + token del usuario; la llave de servicio solo dentro de con_llave_de_servicio()."""
+    if _servicio_actual.get():
+        servicio = llave_servicio()
+        return {"apikey": servicio, "Authorization": f"Bearer {servicio}"}
     token = token_actual.get()
     if token:
         return {"apikey": llave_anonima(), "Authorization": f"Bearer {token}"}
-    servicio = llave_servicio()
-    if servicio:
-        return {"apikey": servicio, "Authorization": f"Bearer {servicio}"}
     raise SupabaseSinSesion("Inicie sesión para consultar los datos.")
 
 

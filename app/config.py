@@ -35,6 +35,9 @@ DEFAULT_CONFIG = {
     "marcas_camiones": [],
     "empresas_trabajo": [],
     "rutas_configuradas": [],
+    "correos_alerta": [],
+    "alerta_diaria": True,
+    "resumen_semanal": True,
 }
 
 
@@ -93,7 +96,7 @@ def save_config(data: dict) -> None:
 
 def smtp_settings() -> dict:
     return {
-        "host": os.getenv("SMTP_HOST", "").strip(),
+        "host": (os.getenv("SMTP_HOST") or "smtp.gmail.com").strip(),
         "port": int(os.getenv("SMTP_PORT") or 587),
         "user": os.getenv("SMTP_USER", "").strip(),
         "password": os.getenv("SMTP_PASSWORD", "").strip(),

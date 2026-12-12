@@ -24,7 +24,7 @@ from app.db.excel_repo import ExcelBloqueadoError
 from app.db.plantilla_base import asegurar_libro
 from app.db import supabase_client as sb
 from app.db.supabase_client import SupabaseError
-from app.routers import acceso, camiones, choferes, configuracion, dashboard, empresas, gasolina, ia, rutas, seguros, usuarios, viajes
+from app.routers import acceso, camiones, choferes, configuracion, cron, dashboard, empresas, gasolina, ia, rutas, seguros, usuarios, viajes
 from app.services import auth
 from app.services.fechas import formato_crc, mostrar_fecha
 from app.services.formato import markdown_a_html
@@ -71,7 +71,7 @@ def crear_app() -> FastAPI:
         if not auth.auth_activa():
             return await call_next(request)
         ruta = request.url.path
-        if ruta in {"/login", "/salir", "/salud"} or ruta.startswith("/static/"):
+        if ruta in {"/login", "/salir", "/salud"} or ruta.startswith(("/static/", "/cron/")):  # /cron/ se protege con CRON_SECRET
             return await call_next(request)
         sesion, cookies_nuevas = await asyncio.to_thread(
             auth.resolver_sesion,
@@ -99,6 +99,7 @@ def crear_app() -> FastAPI:
 
     app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
     app.include_router(acceso.router)
+    app.include_router(cron.router)
     app.include_router(dashboard.router)
     app.include_router(camiones.router)
     app.include_router(seguros.router)

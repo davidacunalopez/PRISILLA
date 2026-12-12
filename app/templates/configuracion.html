@@ -7,6 +7,7 @@
 {% if guardado %}{{ alert("success", message="Configuración guardada correctamente.") }}{% endif %}
 {% if importado %}{{ alert("success", message="Respaldo importado correctamente. La información anterior se conservó como un nuevo respaldo.") }}{% endif %}
 {% if ia_guardada %}{{ alert("success", message="Configuración de Gemini guardada correctamente.") }}{% endif %}
+{% if correo_probado %}{{ alert("success", message="Correo de prueba enviado. Revise la bandeja de entrada (y el spam la primera vez).") }}{% endif %}
 {% if ia_probada %}{{ alert("success", message="Conexión con Gemini verificada correctamente: API key y modelo operativos.") }}{% endif %}
 
 {% call card(cls="max-w-3xl") %}
@@ -31,8 +32,24 @@
     <p class="mb-4 mt-1 text-sm text-soft">Escriba una empresa por línea. Aparecerán como opciones al registrar un viaje.</p>
     {{ textarea("empresas_trabajo", "Catálogo de empresas", cfg.empresas_trabajo|join('\n'), rows=6) }}
   </div>
+  <div id="correo" class="mt-6 border-t border-line pt-6">
+    <h3 class="font-display text-lg font-semibold text-ink">Notificaciones por correo</h3>
+    <p class="mb-4 mt-1 text-sm text-soft">Avisos automáticos por Gmail: <strong>cada día</strong> si hay pólizas por vencer o vencidas, y un <strong>resumen cada lunes</strong> con las pólizas, los viajes por enviar a la contadora y el cierre de la semana anterior.</p>
+    <div class="mb-4 flex flex-wrap gap-2 text-xs font-semibold">
+      <span class="rounded-full px-3 py-1 {{ 'badge-verde' if correo_estado.smtp_listo else 'badge-amarillo' }}">{{ ('Cuenta de envío: ' ~ correo_estado.remitente) if correo_estado.smtp_listo else 'Falta la cuenta de envío (SMTP_USER y SMTP_PASSWORD)' }}</span>
+      <span class="rounded-full px-3 py-1 {{ 'badge-verde' if correo_estado.cron_listo else 'badge-amarillo' }}">{{ 'Envíos programados activos' if correo_estado.cron_listo else 'Falta activar los envíos programados (CRON_SECRET' ~ (' y SUPABASE_SERVICE_ROLE_KEY' if correo_estado.en_la_nube else '') ~ ')' }}</span>
+    </div>
+    {{ textarea("correos_alerta", "Quién recibe los avisos (un correo por línea)", cfg.correos_alerta|join('\n'), rows=3) }}
+    <div class="mt-4 flex flex-wrap gap-4">
+      <label class="flex items-center gap-2 text-sm text-ink"><input type="checkbox" name="alerta_diaria" value="1" {% if cfg.alerta_diaria %}checked{% endif %} class="h-4 w-4 accent-primary"> Aviso diario de pólizas por vencer</label>
+      <label class="flex items-center gap-2 text-sm text-ink"><input type="checkbox" name="resumen_semanal" value="1" {% if cfg.resumen_semanal %}checked{% endif %} class="h-4 w-4 accent-primary"> Resumen semanal (lunes)</label>
+    </div>
+    <p class="mt-3 text-xs text-soft">Guarde la configuración antes de enviar la prueba.</p>
+    <button form="probar-correo" type="submit" class="mt-2 inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink transition hover:bg-surface2">{{ icon("send", "w-4 h-4") }} Enviar correo de prueba</button>
+  </div>
   <button type="submit" class="mt-6 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-primary/30 transition hover:-translate-y-0.5">Guardar configuración</button>
 </form>
+<form id="probar-correo" method="post" action="/configuracion/correo/probar" hx-boost="false" class="hidden"></form>
 {% endcall %}
 
 <div class="mt-6"></div>

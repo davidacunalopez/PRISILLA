@@ -12,6 +12,7 @@ from app.config import EN_LA_NUBE, gemini_settings, load_config, save_config, sa
 from app.db import excel_repo
 from app.db.excel_repo import ExcelBloqueadoError
 from app.db.plantilla_base import LibroInvalidoError
+from app.services import auth, notificaciones
 from app.services.ia import IaNoConfiguradaError, IaServicioError, probar_gemini
 
 router = APIRouter(prefix="/configuracion")
@@ -42,6 +43,8 @@ def _contexto(request: Request, *, errores: list[str] | None = None, **extra) ->
         "ia_probada": False,
         "total_rutas": len(load_config().get("rutas_configuradas") or []),
         "en_la_nube": EN_LA_NUBE,
+        "correo_estado": notificaciones.estado(),
+        "correo_probado": False,
     }
     contexto.update(extra)
     return contexto
@@ -58,6 +61,7 @@ async def pagina(request: Request):
             importado=request.query_params.get("importado") == "1",
             ia_guardada=request.query_params.get("ia_guardada") == "1",
             ia_probada=request.query_params.get("ia_probada") == "1",
+            correo_probado=request.query_params.get("correo_probado") == "1",
         ),
     )
 
@@ -87,8 +91,11 @@ async def guardar(request: Request):
         "moneda": str(form.get("moneda") or "CRC").strip().upper(),
         "marcas_camiones": marcas,
         "empresas_trabajo": empresas_trabajo,
+        "correos_alerta": notificaciones.lista_de_correos(str(form.get("correos_alerta") or "")),
+        "alerta_diaria": form.get("alerta_diaria") == "1",
+        "resumen_semanal": form.get("resumen_semanal") == "1",
     }
-    errores = []
+    errores = notificaciones.errores_de_correos(datos["correos_alerta"])
     try:
         datos["umbral_rojo_dias"] = int(str(form.get("umbral_rojo_dias") or "7"))
         datos["umbral_amarillo_dias"] = int(str(form.get("umbral_amarillo_dias") or "28"))
@@ -170,6 +177,22 @@ async def guardar_ia(request: Request):
         )
     save_gemini_settings(api_key="" if eliminar else (clave_nueva or None), model=modelo, enabled=habilitada)
     return RedirectResponse("/configuracion?ia_guardada=1#gemini", status_code=303)
+
+
+@router.post("/correo/probar", response_class=HTMLResponse)
+async def probar_correo(request: Request):
+    """Envía un correo de prueba a los destinatarios. Solo administradores cuando hay inicio de sesión."""
+    perfil = getattr(request.state, "perfil", None)
+    if auth.auth_activa() and not (perfil and perfil.es_admin):
+        return request.app.state.templates.TemplateResponse(
+            request, "configuracion.html", _contexto(request, errores=["Solo un administrador puede enviar el correo de prueba."]), status_code=403
+        )
+    resultado = await asyncio.to_thread(notificaciones.enviar_prueba)
+    if not resultado["ok"]:
+        return request.app.state.templates.TemplateResponse(
+            request, "configuracion.html", _contexto(request, errores=[resultado["mensaje"]]), status_code=502
+        )
+    return RedirectResponse("/configuracion?correo_probado=1#correo", status_code=303)
 
 
 @router.post("/ia/probar", response_class=HTMLResponse)

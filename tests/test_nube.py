@@ -20,12 +20,17 @@ from helpers import ENV_SUPABASE, LibroTemporal, instalar_supabase_falso, quitar
 
 
 class NubeBase(unittest.TestCase):
+    con_token = True  # simula una persona con sesión; las pruebas de inicio de sesión lo apagan
+
     def setUp(self):
         self.env = patch.dict(os.environ, ENV_SUPABASE)
         self.env.start()
         self.falso = instalar_supabase_falso()
+        self._marca = sb.token_actual.set("token-de-prueba") if self.con_token else None
 
     def tearDown(self):
+        if self._marca is not None:
+            sb.token_actual.reset(self._marca)
         quitar_supabase_falso()
         self.env.stop()
 
@@ -118,10 +123,23 @@ class RepositorioSupabaseTest(NubeBase):
         with self.assertRaises(ValueError):
             repo.importar_respaldo(b"x")
 
-    def test_error_de_supabase_se_traduce_a_excepcion_legible(self):
+    def test_sin_sesion_no_hay_acceso_aunque_exista_la_llave_de_servicio(self):
+        sb.token_actual.set("")
+        with self.assertRaises(sb.SupabaseSinSesion):
+            repo.leer("Camiones")  # ENV_SUPABASE trae la llave de servicio y aun así no se usa como respaldo implícito
+
+    def test_la_llave_de_servicio_solo_se_usa_dentro_del_bloque_explicito(self):
+        sb.token_actual.set("")
+        with sb.con_llave_de_servicio():
+            repo.leer("Camiones")
+        llamada = self.falso.llamadas[-1][2]
+        self.assertEqual(llamada["autorizacion"], "Bearer llave-servicio")
+        with self.assertRaises(sb.SupabaseSinSesion):
+            repo.leer("Camiones")
         with patch.dict(os.environ, {"SUPABASE_SERVICE_ROLE_KEY": ""}):
-            with self.assertRaises(sb.SupabaseError):
-                repo.leer("Camiones")
+            with self.assertRaises(sb.SupabaseNoConfigurado):
+                with sb.con_llave_de_servicio():
+                    pass
 
 
 class ConfiguracionEnLaNubeTest(NubeBase):
@@ -177,6 +195,8 @@ class PropuestasDeIaEnLaNubeTest(NubeBase):
 
 
 class InicioDeSesionTest(NubeBase, LibroTemporal):
+    con_token = False
+
     """Hereda LibroTemporal para que las páginas protegidas tengan datos locales; la autenticación sí usa el Supabase falso."""
 
     def setUp(self):
@@ -335,6 +355,7 @@ class InicioDeSesionTest(NubeBase, LibroTemporal):
     def test_no_se_puede_dejar_sin_administradores(self):
         from app.services import perfiles
 
+        sb.token_actual.set("token-de-prueba")
         errores = perfiles.actualizar("luis@correo.com", "Luis", "operadora", True, quien="ana@correo.com")
         self.assertEqual(errores, ["Debe quedar al menos un administrador activo."])
         self.assertEqual(perfiles.actualizar("nadie@x.com", "N", "admin", True, quien="luis@correo.com"), ["Ese perfil no existe."])

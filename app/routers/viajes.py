@@ -2,22 +2,23 @@ from __future__ import annotations
 
 import os
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import parse_qsl, quote, urlencode
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
-from app.config import EXPORT_DIR, gemini_settings, load_config
+from app.config import EN_LA_NUBE, EXPORT_DIR, gemini_settings, load_config
 from app.db import excel_repo
 from app.db.excel_repo import ExcelBloqueadoError
 from app.db.schema import HOJAS, fila_vacia
 from app.services.exportar import nombre_export, viajes_csv, viajes_xlsx
-from app.services.fechas import a_float, formato_crc, iso, mostrar_fecha
+from app.services.fechas import a_float, add_months, formato_crc, iso, mostrar_fecha, parse_fecha
 from app.services.formularios import datos_form, validar
 from app.services.ia import IaNoConfiguradaError, IaServicioError, redactar_mensaje_contadora_ia
 from app.services.mensajes import es_verdadero, generar_mensaje_contadora
-from app.services.viajes import datos_ruta as _datos_ruta, mapa_rutas as _mapa_rutas, preparar_datos, registrar_empresa_trabajo
+from app.services.rutas import normalizar, opciones_de_ruta
+from app.services.viajes import datos_ruta as _datos_ruta, esta_enviado, preparar_datos, registrar_empresa_trabajo
 
 router = APIRouter(prefix="/viajes")
 HOJA = "Viajes"
@@ -91,58 +92,165 @@ def _enriquecer(filas: list[dict]) -> list[dict]:
     return out
 
 
+PARAMS_FILTRO = {
+    "desde", "hasta", "semana", "anio", "salida", "llegada", "contenedor", "chasis", "guia", "buscar",
+    "moneda", "empresa_trabajo", "codigo", "precio", "categoria", "enviada",
+}
+
+
+def _anio_iso(fila: dict) -> int | None:
+    fecha = parse_fecha(fila.get("Fecha") or fila.get("Desde"))
+    return fecha.isocalendar().year if fecha else None
+
+
+def _esta_enviada(fila: dict) -> bool:
+    return es_verdadero(fila.get("Enviada")) or fila.get("Estado") == "Enviado a contadora"
+
+
+def _limpiar_filtros(q: dict) -> tuple[dict, list[str]]:
+    """Quita filtros vacíos o inválidos y explica por qué, en lugar de devolver una lista vacía sin motivo."""
+    limpio = {k: str(v).strip() for k, v in q.items() if k in PARAMS_FILTRO and str(v).strip()}
+    avisos = []
+    for clave, nombre in (("desde", "Desde"), ("hasta", "Hasta")):
+        if clave in limpio and parse_fecha(limpio[clave]) is None:
+            avisos.append(f"La fecha «{nombre}» no es válida: se ignoró ese filtro.")
+            del limpio[clave]
+    desde, hasta = parse_fecha(limpio.get("desde")), parse_fecha(limpio.get("hasta"))
+    if desde and hasta and desde > hasta:
+        avisos.append("La fecha «Desde» es posterior a «Hasta»: no puede haber resultados. Revise el rango.")
+    if "precio" in limpio and a_float(limpio["precio"], -1) < 0:
+        avisos.append(f"El precio «{limpio['precio']}» no es un número válido: se ignoró ese filtro.")
+        del limpio["precio"]
+    for clave in ("semana", "anio"):
+        if clave in limpio and not limpio[clave].isdigit():
+            avisos.append(f"El valor de {clave} no es válido: se ignoró ese filtro.")
+            del limpio[clave]
+    return limpio, avisos
+
+
 def _filtrar(filas: list[dict], q: dict) -> list[dict]:
-    desde = q.get("desde") or ""
-    hasta = q.get("hasta") or ""
-    salida = q.get("salida") or ""
-    llegada = q.get("llegada") or ""
-    contenedor = (q.get("contenedor") or "").strip().casefold()
-    chasis = (q.get("chasis") or "").strip().casefold()
-    guia = (q.get("guia") or "").strip().casefold()
-    semana = str(q.get("semana") or "").strip()
+    q, _ = _limpiar_filtros(q)
+    desde, hasta = parse_fecha(q.get("desde")), parse_fecha(q.get("hasta"))
+    texto = {k: normalizar(q.get(k, "")) for k in ("contenedor", "chasis", "guia", "buscar")}
+    codigo = q.get("codigo", "").casefold()
+    precio_buscado = a_float(q["precio"]) if "precio" in q else None
     out = []
     for f in filas:
-        viaje_fecha = _fecha_viaje(f)
-        if desde and viaje_fecha and viaje_fecha < desde:
+        fecha = parse_fecha(f.get("Fecha") or f.get("Desde"))
+        if desde and fecha and fecha < desde:
             continue
-        if hasta and viaje_fecha and viaje_fecha > hasta:
+        if hasta and fecha and fecha > hasta:
             continue
-        if salida and str(f.get("ID_Salida", "")) != salida:
+        if q.get("salida") and str(f.get("ID_Salida", "")) != q["salida"]:
             continue
-        if llegada and str(f.get("ID_Llegada", "")) != llegada:
+        if q.get("llegada") and str(f.get("ID_Llegada", "")) != q["llegada"]:
             continue
-        if contenedor and contenedor not in str(f.get("Contenedor", "")).casefold():
+        if texto["contenedor"] and texto["contenedor"] not in normalizar(f.get("Contenedor", "")):
             continue
-        if chasis and chasis not in str(f.get("Chasis", "")).casefold():
+        if texto["chasis"] and texto["chasis"] not in normalizar(f.get("Chasis", "")):
             continue
-        if guia and guia not in str(f.get("GuiaTirManifiesto", "")).casefold():
+        if texto["guia"] and texto["guia"] not in normalizar(f.get("GuiaTirManifiesto", "")):
             continue
-        if semana and str(f.get("Semana", "")) != semana:
+        if texto["buscar"]:
+            # Un solo buscador: contenedor, chasis o guía contienen el texto; el código de ruta debe coincidir exacto.
+            en_documentos = any(
+                texto["buscar"] in normalizar(f.get(c, "")) for c in ("Contenedor", "Chasis", "GuiaTirManifiesto")
+            )
+            if not en_documentos and texto["buscar"] != normalizar(f.get("CodigoRuta", "")):
+                continue
+        if q.get("semana") and str(f.get("Semana", "")) != q["semana"]:
             continue
-        categoria = str(q.get("categoria") or "").strip()
-        if categoria and str(f.get("Categoria") or "Viaje completo") != categoria:
+        if q.get("anio") and str(_anio_iso(f) or "") != q["anio"]:
             continue
-        moneda = str(q.get("moneda") or "").strip()
-        if moneda and str(f.get("Moneda") or "CRC") != moneda:
+        if q.get("categoria") and str(f.get("Categoria") or "Viaje completo") != q["categoria"]:
             continue
-        empresa_trabajo = str(q.get("empresa_trabajo") or "").strip()
-        if empresa_trabajo and str(f.get("EmpresaTrabajo") or "") != empresa_trabajo:
+        if q.get("moneda") and str(f.get("Moneda") or "CRC") != q["moneda"]:
             continue
-        codigo = str(q.get("codigo") or "").strip().casefold()
-        if codigo and codigo not in str(f.get("CodigoRuta") or "").casefold():
+        if q.get("empresa_trabajo") and str(f.get("EmpresaTrabajo") or "") != q["empresa_trabajo"]:
             continue
-        precio = a_float(f.get("Precio"))
-        precio_buscado = str(q.get("precio") or "").strip()
-        if precio_buscado and abs(precio - a_float(precio_buscado)) >= 0.005:
+        if codigo and str(f.get("CodigoRuta") or "").casefold() != codigo:
             continue
-        enviada = str(q.get("enviada") or "").strip()
-        esta_enviada = es_verdadero(f.get("Enviada")) or f.get("Estado") == "Enviado a contadora"
-        if enviada == "si" and not esta_enviada:
+        if precio_buscado is not None and abs(a_float(f.get("Precio")) - precio_buscado) >= 0.005:
             continue
-        if enviada == "no" and esta_enviada:
+        enviada = q.get("enviada", "")
+        if enviada == "si" and not _esta_enviada(f):
+            continue
+        if enviada == "no" and _esta_enviada(f):
             continue
         out.append(f)
     return out
+
+
+def _avisos_de_resultado(filas: list[dict], q: dict) -> list[str]:
+    """Avisos que dependen de lo encontrado (por ejemplo, una semana que cruza dos años)."""
+    if q.get("semana") and not q.get("anio"):
+        anios = sorted({a for a in (_anio_iso(f) for f in filas) if a})
+        if len(anios) > 1:
+            return [
+                f"La semana {q['semana']} incluye viajes de {' y '.join(str(a) for a in anios)}. "
+                "Elija un año en «Más filtros» para ver solo uno."
+            ]
+    return []
+
+
+def _resumen(filas: list[dict]) -> dict:
+    """Totales del filtro actual para la cuenta con la contadora."""
+    totales: dict[str, float] = {}
+    for f in filas:
+        moneda = str(f.get("Moneda") or "CRC")
+        totales[moneda] = totales.get(moneda, 0.0) + a_float(f.get("Precio"))
+    pendientes = sum(1 for f in filas if not _esta_enviada(f))
+    return {
+        "total": len(filas),
+        "pendientes": pendientes,
+        "enviados": len(filas) - pendientes,
+        "totales": [{"moneda": m, "texto": _precio_txt(v, m)} for m, v in sorted(totales.items())],
+    }
+
+
+def _opciones_filtro(todas: list[dict]) -> dict:
+    """Listas para los filtros: rutas que ya tienen viajes, todas las estaciones (también archivadas) y años."""
+    estaciones = excel_repo.leer("Empresas")
+    nombres = {str(e.get("ID_Empresa")): str(e.get("NombreEmpresa") or "") for e in estaciones}
+    pares: dict[tuple[str, str], dict] = {}
+    for f in sorted(todas, key=_fecha_viaje):
+        par = (str(f.get("ID_Salida") or ""), str(f.get("ID_Llegada") or ""))
+        if not par[0] or not par[1]:
+            continue
+        dato = pares.setdefault(par, {"codigo": "", "n": 0})
+        dato["n"] += 1
+        if f.get("CodigoRuta"):
+            dato["codigo"] = str(f["CodigoRuta"])
+    rutas = []
+    for (s_id, l_id), dato in pares.items():
+        s_n, l_n = nombres.get(s_id, s_id), nombres.get(l_id, l_id)
+        trayecto = s_n if s_id == l_id else f"{s_n} → {l_n}"
+        rutas.append(
+            {
+                "value": f"{s_id}|{l_id}",
+                "label": f"{dato['codigo'] + ' · ' if dato['codigo'] else ''}{trayecto}",
+                "detail": f"{dato['n']} viaje{'s' if dato['n'] != 1 else ''}",
+                "busqueda": f"{dato['codigo']} {s_n} {l_n}",
+            }
+        )
+    rutas.sort(key=lambda r: normalizar(r["label"]))
+    return {
+        "rutas_filtro": rutas,
+        "estaciones_filtro": sorted(
+            (
+                {"id": str(e.get("ID_Empresa")), "nombre": str(e.get("NombreEmpresa") or ""), "archivada": e.get("Estado") != "Activo"}
+                for e in estaciones
+            ),
+            key=lambda e: normalizar(e["nombre"]),
+        ),
+        "anios": sorted({a for a in (_anio_iso(f) for f in todas) if a}, reverse=True),
+    }
+
+
+def _par_de(fila: dict | None) -> tuple[str, str] | None:
+    if not fila or not fila.get("ID_Salida") or not fila.get("ID_Llegada"):
+        return None
+    return str(fila["ID_Salida"]), str(fila["ID_Llegada"])
 
 
 def _ctx(request: Request, **extra):
@@ -158,7 +266,8 @@ def _ctx(request: Request, **extra):
         "monedas": HOJAS[HOJA]["choices"]["Moneda"],
         "categorias": HOJAS[HOJA]["choices"]["Categoria"],
         "empresas_trabajo": load_config().get("empresas_trabajo") or [],
-        "mapa_rutas": _mapa_rutas(),
+        "rutas_viaje": opciones_de_ruta(incluir=_par_de(extra.get("fila"))),
+        "viaje_enviado": bool(extra.get("fila") and extra["fila"].get("ID_Viaje") and esta_enviado(extra["fila"])),
         "ia_lista": bool(gemini_settings()["enabled"] and gemini_settings()["api_key"]),
     }
     base.update(extra)
@@ -167,15 +276,20 @@ def _ctx(request: Request, **extra):
 
 @router.get("/exportar/{fmt}")
 async def exportar(request: Request, fmt: str):
-    q = dict(request.query_params)
+    q, _ = _limpiar_filtros(dict(request.query_params))
     filas = _enriquecer(_filtrar(excel_repo.leer(HOJA), q))
     filas.sort(key=_fecha_viaje)
     if fmt == "csv":
         data = viajes_csv(filas)
         filename = nombre_export("csv")
+        tipo = "text/csv; charset=utf-8"
     else:
         data = viajes_xlsx(filas)
         filename = nombre_export("xlsx")
+        tipo = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    if EN_LA_NUBE:
+        # En la nube no hay carpeta local: el archivo se descarga directamente.
+        return Response(data, media_type=tipo, headers={"Content-Disposition": f'attachment; filename="{filename}"'})
     EXPORT_DIR.mkdir(parents=True, exist_ok=True)
     (EXPORT_DIR / filename).write_bytes(data)
     return RedirectResponse(f"/viajes?exportado={quote(filename)}", status_code=303)
@@ -183,6 +297,8 @@ async def exportar(request: Request, fmt: str):
 
 @router.post("/abrir-exportaciones")
 async def abrir_exportaciones(request: Request):
+    if EN_LA_NUBE:
+        return RedirectResponse("/viajes", status_code=303)
     EXPORT_DIR.mkdir(parents=True, exist_ok=True)
     try:
         os.startfile(EXPORT_DIR)  # type: ignore[attr-defined]
@@ -191,44 +307,78 @@ async def abrir_exportaciones(request: Request):
     return RedirectResponse("/viajes", status_code=303)
 
 
+def _atajos(q: dict) -> list[dict]:
+    """Enlaces de un clic para los rangos más usados; conservan los demás filtros."""
+    hoy = date.today()
+    lunes = hoy - timedelta(days=hoy.weekday())
+    primer_dia = hoy.replace(day=1)
+    fin_mes_pasado = primer_dia - timedelta(days=1)
+    base = {k: v for k, v in q.items() if k not in {"desde", "hasta", "semana", "anio"}}
+
+    def enlace(texto: str, extra: dict, activo: bool) -> dict:
+        return {"texto": texto, "href": "/viajes?" + urlencode({**base, **extra}), "activo": activo}
+
+    def rango(desde: date, hasta: date) -> dict:
+        return {"desde": desde.isoformat(), "hasta": hasta.isoformat()}
+
+    esta_semana = rango(lunes, lunes + timedelta(days=6))
+    este_mes = rango(primer_dia, add_months(primer_dia, 1) - timedelta(days=1))
+    mes_pasado = rango(fin_mes_pasado.replace(day=1), fin_mes_pasado)
+    actual = {"desde": q.get("desde", ""), "hasta": q.get("hasta", "")}
+    return [
+        enlace("Esta semana", esta_semana, actual == esta_semana),
+        enlace("Este mes", este_mes, actual == este_mes),
+        enlace("Mes pasado", mes_pasado, actual == mes_pasado),
+        {
+            "texto": "Pendientes de enviar",
+            "href": "/viajes?" + urlencode({**{k: v for k, v in q.items() if k != "enviada"}, "enviada": "no"}),
+            "activo": q.get("enviada") == "no",
+        },
+    ]
+
+
+def _pagina_lista(request: Request, q_crudo: dict, **extra):
+    q, avisos = _limpiar_filtros(q_crudo)
+    todas = excel_repo.leer(HOJA)
+    encontradas = _filtrar(todas, q)
+    filas = _enriquecer(encontradas)
+    filas.sort(key=_fecha_viaje, reverse=True)
+    base = dict(
+        filas=filas,
+        filtros=q,
+        query_export=urlencode(q),
+        exportado=request.query_params.get("exportado", ""),
+        avisos_filtro=avisos + _avisos_de_resultado(encontradas, q),
+        resumen=_resumen(encontradas),
+        filtros_avanzados_activos=any(
+            k in q for k in ("semana", "anio", "categoria", "salida", "llegada", "empresa_trabajo", "moneda", "precio", "codigo")
+        ),
+        en_la_nube=EN_LA_NUBE,
+        atajos=_atajos(q),
+        mensaje_generado="",
+        errores_mensaje=[],
+        envio=None,
+        **_opciones_filtro(todas),
+    )
+    base.update(extra)
+    return base
+
+
 @router.get("", response_class=HTMLResponse)
 async def lista(request: Request):
-    templates = request.app.state.templates
-    permitidos = {
-        "desde", "hasta", "semana", "salida", "llegada", "contenedor", "chasis", "guia",
-        "moneda", "empresa_trabajo", "codigo", "precio", "categoria", "enviada",
-    }
-    q = {k: v for k, v in request.query_params.items() if k in permitidos}
-    filas = _enriquecer(_filtrar(excel_repo.leer(HOJA), q))
-    filas.sort(key=_fecha_viaje, reverse=True)
-    return templates.TemplateResponse(
+    return request.app.state.templates.TemplateResponse(
         request,
         "viajes/index.html",
-        _ctx(
-            request,
-            filas=filas,
-            filtros=q,
-            query_export=urlencode(q),
-            exportado=request.query_params.get("exportado", ""),
-            mensaje_generado="",
-            errores_mensaje=[],
-        ),
+        _ctx(request, **_pagina_lista(request, dict(request.query_params))),
     )
 
 
 @router.post("/generar-mensaje", response_class=HTMLResponse)
 async def generar_mensaje(request: Request):
+    """Vista previa: arma el mensaje con los viajes pendientes del filtro. No marca nada como enviado."""
     form = await request.form()
-    permitidos = {
-        "desde", "hasta", "semana", "salida", "llegada", "contenedor", "chasis", "guia",
-        "moneda", "empresa_trabajo", "codigo", "precio", "categoria", "enviada",
-    }
-    q = {k: v for k, v in parse_qsl(str(form.get("query") or "")) if k in permitidos}
-    todas = _filtrar(excel_repo.leer(HOJA), q)
-    pendientes = [
-        fila for fila in todas
-        if not (es_verdadero(fila.get("Enviada")) or fila.get("Estado") == "Enviado a contadora")
-    ]
+    q, _ = _limpiar_filtros(dict(parse_qsl(str(form.get("query") or ""))))
+    pendientes = [f for f in _filtrar(excel_repo.leer(HOJA), q) if not _esta_enviada(f)]
     errores = []
     if not pendientes:
         errores.append("No hay viajes pendientes de envío en el filtro actual.")
@@ -237,37 +387,44 @@ async def generar_mensaje(request: Request):
     if any(not fila.get("CodigoRuta") or fila.get("Precio") in (None, "") for fila in pendientes):
         errores.append("Todos los viajes deben tener código y precio antes de generar el mensaje.")
 
-    enriquecidas = _enriquecer(pendientes)
-    mensaje = generar_mensaje_contadora(enriquecidas) if not errores else ""
+    mensaje = generar_mensaje_contadora(_enriquecer(pendientes)) if not errores else ""
     if mensaje and form.get("usar_ia") == "1":
         try:
             mensaje = await asyncio.to_thread(redactar_mensaje_contadora_ia, mensaje)
         except (IaNoConfiguradaError, IaServicioError) as exc:
             errores.append(str(exc))
             mensaje = ""
+    envio = None
     if mensaje:
-        cambios = {
-            str(fila.get("ID_Viaje")): {"Enviada": True, "Estado": "Enviado a contadora"}
-            for fila in pendientes
-        }
-        excel_repo.actualizar_varios(HOJA, cambios)
-
-    filas = _enriquecer(_filtrar(excel_repo.leer(HOJA), q))
-    filas.sort(key=_fecha_viaje, reverse=True)
+        resumen = _resumen(pendientes)
+        envio = {"ids": [str(f.get("ID_Viaje")) for f in pendientes], "n": len(pendientes), "totales": resumen["totales"]}
     return request.app.state.templates.TemplateResponse(
         request,
         "viajes/index.html",
         _ctx(
             request,
-            filas=filas,
-            filtros=q,
-            query_export=urlencode(q),
-            exportado="",
-            mensaje_generado=mensaje,
-            errores_mensaje=errores,
+            **_pagina_lista(request, q, mensaje_generado=mensaje, errores_mensaje=errores, envio=envio),
         ),
         status_code=422 if errores else 200,
     )
+
+
+@router.post("/confirmar-envio")
+async def confirmar_envio(request: Request):
+    """Marca como enviados los viajes del mensaje que la persona ya copió y envió."""
+    form = await request.form()
+    ids = {str(i) for i in form.getlist("ids") if str(i).strip()}
+    q, _ = _limpiar_filtros(dict(parse_qsl(str(form.get("query") or ""))))
+    pendientes = {
+        str(f.get("ID_Viaje")) for f in excel_repo.leer(HOJA) if str(f.get("ID_Viaje")) in ids and not _esta_enviada(f)
+    }
+    cambios = {i: {"Enviada": True, "Estado": "Enviado a contadora"} for i in pendientes}
+    try:
+        excel_repo.actualizar_varios(HOJA, cambios)
+    except ExcelBloqueadoError:
+        return RedirectResponse("/viajes?error=bloqueado", status_code=303)
+    destino = urlencode({**q, "ok": "lote_enviado", "n": len(cambios)})
+    return RedirectResponse(f"/viajes?{destino}", status_code=303)
 
 
 REPETIBLES = (

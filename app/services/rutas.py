@@ -10,9 +10,11 @@ from urllib.parse import urlencode
 from app.config import load_config, save_config
 from app.db import excel_repo
 from app.services.fechas import a_float, formato_crc
+from app.services.mensajes import es_verdadero
 from app.services.tarifas import actualizar_viajes_pendientes_de_ruta
 
 SIN_ESTACION = "Estación no disponible"
+PRECIO_MAXIMO = 1_000_000_000
 
 # Reglas que la IA puede citar. Deben coincidir con el comportamiento real de la app.
 REGLAS_DE_RUTAS = [
@@ -26,7 +28,7 @@ REGLAS_DE_RUTAS = [
     "Al cambiar el código o el precio de una ruta se actualizan los viajes pendientes de esa ruta; "
     "los viajes ya enviados a la contadora conservan su precio.",
     "Un viaje solo se puede guardar si su ruta (salida y llegada) está registrada con código y precio. "
-    "Si no, la app pide configurarla en Configuración → Códigos de rutas.",
+    "Si no, la app pide configurarla en menú Rutas.",
     "Solo las estaciones activas se pueden elegir al registrar rutas y viajes. "
     "Una estación archivada conserva su historial y se reactiva con el botón Reactivar en Estaciones.",
     "Una ruta con la misma estación de salida y de llegada es válida.",
@@ -35,9 +37,9 @@ REGLAS_DE_RUTAS = [
 
 DONDE_REGISTRAR = [
     "Estaciones: menú Estaciones → botón «Nueva estación». Una estación debe existir y estar activa antes de usarla en una ruta.",
-    "Rutas: menú Configuración → sección «Códigos de rutas». Elegir Salida y Llegada, escribir Código, Precio y Moneda "
+    "Rutas: menú Rutas. Elegir Salida y Llegada, escribir Código, Precio y Moneda "
     "y pulsar «Guardar o actualizar ruta». Debajo de los selectores la pantalla indica si la ruta es nueva o ya existe.",
-    "Para corregir una ruta: botón «Editar» en la tabla de rutas. "
+    "Para corregir una ruta: botón «Editar» en la tabla de rutas (las estaciones no se cambian: para eso se crea otra ruta). "
     "Para quitarla: botón «Eliminar» (los viajes históricos conservan su código y precio).",
     "Viajes: menú Viajes → nuevo viaje. Al elegir salida y llegada, el código y el precio se llenan solos desde la ruta registrada.",
 ]
@@ -62,10 +64,44 @@ def estaciones_por_id() -> dict[str, dict]:
     return estaciones
 
 
-def analizar_rutas(cfg: dict | None = None) -> list[dict]:
+def _viaje_enviado(viaje: dict) -> bool:
+    return es_verdadero(viaje.get("Enviada")) or viaje.get("Estado") == "Enviado a contadora"
+
+
+def conteo_viajes_por_ruta() -> dict[tuple[str, str], dict[str, int]]:
+    """Viajes totales y pendientes de cada par salida → llegada."""
+    conteo: dict[tuple[str, str], dict[str, int]] = {}
+    for viaje in excel_repo.leer("Viajes"):
+        par = (str(viaje.get("ID_Salida") or ""), str(viaje.get("ID_Llegada") or ""))
+        if not par[0] or not par[1]:
+            continue
+        datos = conteo.setdefault(par, {"total": 0, "pendientes": 0})
+        datos["total"] += 1
+        if not _viaje_enviado(viaje):
+            datos["pendientes"] += 1
+    return conteo
+
+
+def _estado_de_ruta(codigo: str, precio, moneda: str, salida, llegada) -> tuple[str, str]:
+    """Etiqueta corta para la insignia de la tabla: (clave, texto)."""
+    if salida is None or llegada is None:
+        return "falta", "Estación eliminada"
+    if salida["estado"] != "Activo" or llegada["estado"] != "Activo":
+        return "archivada", "Estación archivada"
+    if not codigo:
+        return "sin_codigo", "Sin código"
+    if precio in (None, "") or a_float(precio, -1) <= 0:
+        return "sin_precio", "Sin precio"
+    if moneda not in {"CRC", "USD"}:
+        return "moneda", "Moneda inválida"
+    return "ok", "Lista para usar"
+
+
+def analizar_rutas(cfg: dict | None = None, *, con_conteos: bool = False) -> list[dict]:
     """Rutas configuradas, con nombres legibles, códigos compartidos y problemas detectados."""
     cfg = cfg or load_config()
     estaciones = estaciones_por_id()
+    conteos = conteo_viajes_por_ruta() if con_conteos else {}
     rutas = []
     for cruda in cfg.get("rutas_configuradas") or []:
         salida_id = str(cruda.get("salida") or "")
@@ -93,8 +129,14 @@ def analizar_rutas(cfg: dict | None = None) -> list[dict]:
                     f"La estación de {rol} «{estacion['nombre']}» está archivada: no aparece al registrar viajes."
                 )
 
+        estado, estado_texto = _estado_de_ruta(codigo, precio, moneda, salida, llegada)
+        viajes = conteos.get((salida_id, llegada_id), {"total": 0, "pendientes": 0})
         rutas.append(
             {
+                "estado": estado,
+                "estado_texto": estado_texto,
+                "viajes_total": viajes["total"],
+                "viajes_pendientes": viajes["pendientes"],
                 "salida_id": salida_id,
                 "llegada_id": llegada_id,
                 "salida": nombre_salida,
@@ -132,8 +174,9 @@ def validar_datos_ruta(codigo: str, precio_raw: str, moneda: str) -> list[str]:
     errores = []
     if not codigo or len(codigo) > 50 or any(c in codigo for c in "\r\n"):
         errores.append("El código de ruta es obligatorio y debe tener hasta 50 caracteres.")
-    if not str(precio_raw).strip() or a_float(precio_raw, -1) <= 0:
-        errores.append("El precio de la ruta debe ser un número mayor a cero.")
+    precio = a_float(precio_raw, -1) if str(precio_raw).strip() else -1
+    if round(precio, 2) <= 0 or precio > PRECIO_MAXIMO:
+        errores.append("El precio de la ruta debe ser un número mayor a cero (hasta 1.000.000.000).")
     if moneda not in {"CRC", "USD"}:
         errores.append("La moneda de la ruta debe ser CRC o USD.")
     return errores
@@ -142,11 +185,79 @@ def validar_datos_ruta(codigo: str, precio_raw: str, moneda: str) -> list[str]:
 def validar_ruta(salida: str, llegada: str, codigo: str, precio_raw: str, moneda: str) -> list[str]:
     """Errores de una ruta antes de guardarla. Lo usan el formulario y los cambios que propone la IA."""
     errores = []
-    if not salida or excel_repo.leer_por_id("Empresas", salida) is None:
-        errores.append("Seleccione una estación de salida válida.")
-    if not llegada or excel_repo.leer_por_id("Empresas", llegada) is None:
-        errores.append("Seleccione una estación de llegada válida.")
+    for rol, id_estacion in (("salida", salida), ("llegada", llegada)):
+        estacion = excel_repo.leer_por_id("Empresas", id_estacion) if id_estacion else None
+        if estacion is None:
+            errores.append(f"Seleccione una estación de {rol} válida.")
+        elif str(estacion.get("Estado") or "Activo") != "Activo":
+            errores.append(
+                f"La estación de {rol} «{estacion.get('NombreEmpresa')}» está archivada: "
+                "reactívela en Estaciones antes de usarla en una ruta."
+            )
     return errores + validar_datos_ruta(codigo, precio_raw, moneda)
+
+
+def vista_previa_ruta(salida: str, llegada: str, codigo: str, precio_raw: str, moneda: str) -> dict:
+    """Qué pasaría al guardar: si la ruta es nueva, qué cambia y a cuántos viajes pendientes afecta. No escribe."""
+    rutas = analizar_rutas(con_conteos=True)
+    existente = next((r for r in rutas if r["salida_id"] == salida and r["llegada_id"] == llegada), None)
+    codigo = (codigo or "").strip()
+    precio = a_float(precio_raw, -1) if str(precio_raw or "").strip() else -1
+    comparte = [
+        r["etiqueta"]
+        for r in rutas
+        if codigo and r["codigo"].casefold() == codigo.casefold() and r is not existente
+    ]
+    datos = {
+        "existe": existente is not None,
+        "comparte_con": comparte,
+        "pendientes": existente["viajes_pendientes"] if existente else 0,
+        "enviados": (existente["viajes_total"] - existente["viajes_pendientes"]) if existente else 0,
+        "cambia_precio": False,
+        "cambia_codigo": False,
+        "antes": None,
+        "errores": validar_datos_ruta(codigo, precio_raw, moneda) if (codigo or str(precio_raw or "").strip()) else [],
+    }
+    if existente:
+        datos["antes"] = {
+            "codigo": existente["codigo"],
+            "precio": existente["precio"],
+            "precio_txt": texto_precio(existente["precio"], existente["moneda"]),
+            "moneda": existente["moneda"],
+        }
+        datos["cambia_codigo"] = bool(codigo) and codigo != existente["codigo"]
+        datos["cambia_precio"] = precio > 0 and (
+            abs(precio - a_float(existente["precio"], -1)) >= 0.005 or moneda != existente["moneda"]
+        )
+        datos["precio_nuevo_txt"] = texto_precio(precio, moneda) if precio > 0 else ""
+    return datos
+
+
+def opciones_de_ruta(*, incluir: tuple[str, str] | None = None) -> list[dict]:
+    """Rutas listas para elegir al registrar un viaje (código, precio y estaciones activas).
+
+    `incluir` agrega la ruta histórica de un viaje que se está editando aunque ya no esté lista.
+    """
+    opciones = []
+    for ruta in analizar_rutas():
+        listo = not ruta["problemas"]
+        es_historica = incluir == (ruta["salida_id"], ruta["llegada_id"])
+        if not listo and not es_historica:
+            continue
+        opciones.append(
+            {
+                "salida_id": ruta["salida_id"],
+                "llegada_id": ruta["llegada_id"],
+                "salida": ruta["salida"],
+                "llegada": ruta["llegada"],
+                "codigo": ruta["codigo"],
+                "precio": ruta["precio"],
+                "moneda": ruta["moneda"],
+                "precio_txt": texto_precio(ruta["precio"], ruta["moneda"]),
+                "historica": not listo,
+            }
+        )
+    return opciones
 
 
 def guardar_ruta(salida: str, llegada: str, codigo: str, precio: float, moneda: str) -> dict:
@@ -285,9 +396,9 @@ def acciones_para_pregunta(pregunta: str) -> list[dict]:
             acciones.append(
                 {
                     "texto": f"{'Ver' if registrada else 'Registrar'} la ruta {salida['nombre']} → {llegada['nombre']}",
-                    "href": f"/configuracion?{consulta}#rutas",
+                    "href": f"/rutas?{consulta}",
                 }
             )
     if "ruta" in normalizar(pregunta):
-        acciones.append({"texto": "Ir a Códigos de rutas", "href": "/configuracion#rutas"})
+        acciones.append({"texto": "Ir a Rutas", "href": "/rutas"})
     return acciones

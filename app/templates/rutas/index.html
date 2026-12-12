@@ -1,0 +1,288 @@
+{% extends "base.html" %}
+{% from "_macros.html" import mostrar_errores, alert, card, stat %}
+{% from "_icons.html" import icon %}
+{% block heading %}Rutas{% endblock %}
+{% block subhead %}<p class="mt-1 text-sm text-soft">Cada ruta es un par salida → llegada con su código, precio vigente y moneda. Los viajes toman el precio de aquí.</p>{% endblock %}
+{% block content %}
+{% if ruta_guardada %}
+  {% if viajes_actualizados %}
+    {{ alert("success", title="Ruta guardada", message="Se actualizaron " ~ viajes_actualizados ~ (" viaje pendiente" if viajes_actualizados == 1 else " viajes pendientes") ~ " con el nuevo código y precio. Los viajes ya enviados conservan su precio.") }}
+  {% else %}
+    {{ alert("success", title="Ruta guardada", message="No había viajes pendientes que actualizar.") }}
+  {% endif %}
+{% endif %}
+{% if ruta_eliminada %}{{ alert("success", message="Ruta eliminada. Los viajes históricos conservan su código y precio.") }}{% endif %}
+{% if rutas_mismo_codigo|length > 1 %}
+{{ alert("info", title="Código compartido", message="El código " ~ rutas_mismo_codigo[0].codigo ~ " lo usan " ~ rutas_mismo_codigo|length ~ " rutas: " ~ (rutas_mismo_codigo|map(attribute="etiqueta")|join(", ")) ~ ". Es normal cuando una empresa tiene varias bodegas con el mismo código.") }}
+{% endif %}
+
+<div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+  {{ stat("Rutas", resumen.total, "registradas", "primary") }}
+  {{ stat("Listas para usar", resumen.listas, "con código, precio y estaciones activas", "success") }}
+  {{ stat("Con problemas", resumen.con_problemas, "revise la columna Estado", "warning" if resumen.con_problemas else "neutral") }}
+  {{ stat("Comparten código", resumen.compartidas, "varias bodegas, un mismo código", "neutral") }}
+</div>
+
+{% call card(title="Registrar o actualizar una ruta", subtitle="Si el par salida → llegada ya existe, se actualiza su código y precio. A → B y B → A son rutas distintas.", cls="max-w-6xl") %}
+<section id="rutas">
+  {{ mostrar_errores(errores) }}
+  {% if estaciones_activas|length >= 1 %}
+  <form id="form-ruta" method="post" action="/rutas" hx-boost="false" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-12">
+    <div id="aviso-edicion" hidden class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-sm sm:col-span-2 xl:col-span-12">
+      <span>Editando <strong id="edicion-nombre"></strong>. Las estaciones no se cambian: para otro recorrido cree una ruta nueva.</span>
+      <button type="button" id="cancelar-edicion" class="font-semibold text-primary hover:underline">Cancelar edición</button>
+    </div>
+    <label class="block xl:col-span-3">
+      <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Salida <span class="text-accent">*</span></span>
+      <select id="ruta-salida" name="ID_Salida" required class="w-full min-w-0 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink shadow-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:cursor-not-allowed disabled:bg-surface2">
+        <option value="">Seleccione…</option>
+        {% for e in estaciones_activas %}<option value="{{ e.ID_Empresa }}"{% if e.ID_Empresa == ruta_prefill_salida %} selected{% endif %}>{{ e.NombreEmpresa }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="block xl:col-span-3">
+      <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Llegada <span class="text-accent">*</span></span>
+      <select id="ruta-llegada" name="ID_Llegada" required class="w-full min-w-0 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink shadow-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15 disabled:cursor-not-allowed disabled:bg-surface2">
+        <option value="">Seleccione…</option>
+        {% for e in estaciones_activas %}<option value="{{ e.ID_Empresa }}"{% if e.ID_Empresa == ruta_prefill_llegada %} selected{% endif %}>{{ e.NombreEmpresa }}</option>{% endfor %}
+      </select>
+    </label>
+    <input type="hidden" id="fijo-salida" name="ID_Salida" disabled>
+    <input type="hidden" id="fijo-llegada" name="ID_Llegada" disabled>
+    <label class="block xl:col-span-2">
+      <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Código <span class="text-accent">*</span></span>
+      <input id="ruta-codigo" type="text" name="Codigo" maxlength="50" required class="w-full min-w-0 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink shadow-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15" placeholder="Ej. APM">
+    </label>
+    <label class="block xl:col-span-2">
+      <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Precio <span class="text-accent">*</span></span>
+      <input id="ruta-precio" type="number" name="Precio" min="0.01" max="1000000000" step="0.01" required class="w-full min-w-0 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink shadow-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15" placeholder="0.00">
+    </label>
+    <label class="block xl:col-span-2">
+      <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Moneda <span class="text-accent">*</span></span>
+      <select id="ruta-moneda" name="Moneda" required class="w-full min-w-0 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink shadow-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+        <option value="CRC">CRC · Colones</option><option value="USD">USD · Dólares</option>
+      </select>
+    </label>
+    <div id="estado-ruta" hidden aria-live="polite" class="space-y-1.5 rounded-xl border border-line bg-surface2 px-4 py-3 text-sm sm:col-span-2 xl:col-span-12"></div>
+    <div class="sm:col-span-2 xl:col-span-12"><button type="submit" id="guardar-ruta" class="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-primary/30 transition hover:-translate-y-0.5">Guardar ruta</button></div>
+  </form>
+  {% else %}
+  {{ alert("warning", message="Registre al menos una estación antes de crear rutas.", action_href="/empresas/nuevo", action_label="Nueva estación") }}
+  {% endif %}
+</section>
+{% endcall %}
+
+<div class="mt-6"></div>
+{% if rutas_configuradas %}
+{% call card(title="Rutas registradas", subtitle="Busque por estación o código. Ordene por salida, llegada o código.", cls="max-w-6xl") %}
+<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+  <input id="rutas-buscar" type="search" placeholder="Buscar por estación o código…" aria-label="Buscar ruta" class="min-w-[14rem] flex-1 rounded-xl border border-line bg-surface px-3.5 py-2 text-sm text-ink shadow-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+  <label class="flex items-center gap-2 text-sm text-soft">Ordenar por
+    <select id="rutas-orden" class="rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink shadow-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+      <option value="salida">Salida</option><option value="llegada">Llegada</option><option value="codigo">Código</option>
+    </select>
+  </label>
+  {% if resumen.con_problemas %}<label class="flex items-center gap-2 text-sm text-soft"><input id="rutas-solo-problemas" type="checkbox" class="h-4 w-4 rounded border-line accent-primary"> Solo con problemas ({{ resumen.con_problemas }})</label>{% endif %}
+  {% if resumen.compartidas %}<label class="flex items-center gap-2 text-sm text-soft"><input id="rutas-solo-compartidas" type="checkbox" class="h-4 w-4 rounded border-line accent-primary"> Solo códigos compartidos ({{ resumen.compartidas }})</label>{% endif %}
+  <span id="rutas-contador" class="text-sm text-soft" aria-live="polite"></span>
+</div>
+<div class="mt-3 overflow-x-auto rounded-xl border border-line">
+  <table id="tabla-rutas" class="w-full min-w-[760px] text-left text-sm">
+    <thead class="bg-surface2"><tr class="text-xs uppercase tracking-wider text-soft"><th class="px-4 py-3">Estado</th><th class="px-4 py-3">Salida</th><th class="px-4 py-3">Llegada</th><th class="px-4 py-3">Código</th><th class="px-4 py-3">Precio vigente</th><th class="px-4 py-3">Viajes</th><th class="px-4 py-3"></th></tr></thead>
+    <tbody>
+    {% for ruta in rutas_configuradas %}
+    <tr data-ruta data-buscar="{{ ruta.salida }} {{ ruta.llegada }} {{ ruta.codigo }}" data-salida="{{ ruta.salida }}" data-llegada="{{ ruta.llegada }}" data-codigo="{{ ruta.codigo }}" data-compartida="{{ 1 if ruta.comparte_con else 0 }}" data-problema="{{ 0 if ruta.estado == 'ok' else 1 }}" class="border-t border-line align-top">
+      <td class="px-4 py-3 whitespace-nowrap"><span class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium {{ 'badge-verde' if ruta.estado == 'ok' else ('badge-rojo' if ruta.estado in ('falta', 'archivada') else 'badge-amarillo') }}">{{ ruta.estado_texto }}</span></td>
+      <td class="px-4 py-3">{{ ruta.salida }}</td>
+      <td class="px-4 py-3">{{ ruta.llegada }}{% for p in ruta.problemas %}<span class="mt-0.5 block text-xs font-medium text-red-600 dark:text-red-400">{{ p }}</span>{% endfor %}</td>
+      <td class="px-4 py-3 font-medium">{{ ruta.codigo or "—" }}{% if ruta.comparte_con %} <button type="button" data-codigo="{{ ruta.codigo }}" onclick="filtrarCodigo(this.dataset.codigo)" title="También lo usa: {{ ruta.comparte_con|join(', ') }}. Clic para ver todas las rutas con este código." class="badge-gris ml-1.5 inline-flex rounded-full px-2 py-0.5 text-xs font-medium hover:underline">Comparte código</button>{% endif %}</td>
+      <td class="px-4 py-3 font-medium whitespace-nowrap">{{ ruta.precio_txt }}{% if ruta.precio is not none and ruta.precio != '' %} <span class="text-xs text-soft">{{ ruta.moneda }}</span>{% endif %}</td>
+      <td class="px-4 py-3 whitespace-nowrap">{% if ruta.viajes_total %}<a href="/viajes?salida={{ ruta.salida_id }}&llegada={{ ruta.llegada_id }}" class="text-primary hover:underline">{{ ruta.viajes_total }}</a>{% if ruta.viajes_pendientes %} <span class="text-xs text-soft">· {{ ruta.viajes_pendientes }} pend.</span>{% endif %}{% else %}<span class="text-soft">0</span>{% endif %}</td>
+      <td class="px-4 py-3 text-right whitespace-nowrap">
+        <button type="button" data-salida="{{ ruta.salida_id }}" data-llegada="{{ ruta.llegada_id }}" data-codigo="{{ ruta.codigo }}" data-precio="{{ ruta.precio }}" data-moneda="{{ ruta.moneda }}" data-etiqueta="{{ ruta.etiqueta }}" onclick="editarRuta(this)" class="mr-3 text-primary hover:underline">Editar</button>
+        <form method="post" action="/rutas/{{ ruta.salida_id }}/{{ ruta.llegada_id }}/eliminar" hx-boost="false" class="inline" data-pendientes="{{ ruta.viajes_pendientes }}" data-total="{{ ruta.viajes_total }}" onsubmit="return confirmarEliminar(this)"><button type="submit" class="text-red-600 hover:underline">Eliminar</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+    <tr id="rutas-sin-resultados" hidden><td colspan="7" class="px-4 py-6 text-center text-soft">Ninguna ruta coincide con la búsqueda.</td></tr>
+    </tbody>
+  </table>
+</div>
+{% endcall %}
+{% endif %}
+
+<script>
+  (function () {
+    const rutas = {{ rutas_configuradas|tojson }};
+    const salida = document.getElementById('ruta-salida');
+    const llegada = document.getElementById('ruta-llegada');
+    const fijoSalida = document.getElementById('fijo-salida');
+    const fijoLlegada = document.getElementById('fijo-llegada');
+    const codigo = document.getElementById('ruta-codigo');
+    const precio = document.getElementById('ruta-precio');
+    const moneda = document.getElementById('ruta-moneda');
+    const estado = document.getElementById('estado-ruta');
+    const aviso = document.getElementById('aviso-edicion');
+    const normalizar = t => (t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const nombre = sel => sel?.selectedOptions?.[0]?.textContent?.trim() || '';
+    const idSalida = () => (fijoSalida && !fijoSalida.disabled ? fijoSalida.value : salida?.value);
+    const idLlegada = () => (fijoLlegada && !fijoLlegada.disabled ? fijoLlegada.value : llegada?.value);
+    const mismaRuta = r => r.salida_id === idSalida() && r.llegada_id === idLlegada();
+    const precioDe = r => (r.precio === '' || r.precio === null ? 'sin precio' : r.precio_txt + ' ' + r.moneda);
+    const lista = items => {
+      const textos = items.map(r => r.etiqueta + ' (código ' + r.codigo + ')');
+      return textos.slice(0, 6).join(', ') + (textos.length > 6 ? ' y ' + (textos.length - 6) + ' más' : '');
+    };
+    const plural = (n, uno, varios) => n + ' ' + (n === 1 ? uno : varios);
+
+    let temporizador = null;
+    let impacto = null;
+
+    // Dice en vivo si la ruta es nueva o ya existe, qué cambia y cuántos viajes pendientes toca.
+    function describirRuta() {
+      if (!estado) return;
+      estado.replaceChildren();
+      if (!idSalida() || !idLlegada()) { estado.hidden = true; return; }
+      const linea = (texto, clase) => {
+        const p = document.createElement('p');
+        p.className = clase;
+        p.textContent = texto;
+        estado.appendChild(p);
+      };
+      const existente = rutas.find(mismaRuta);
+      const etiqueta = existente ? existente.etiqueta : (nombre(salida) + ' → ' + nombre(llegada));
+      if (existente) {
+        linea('Esta ruta ya existe (código ' + existente.codigo + ' · ' + precioDe(existente) + ').', 'font-semibold text-amber-700 dark:text-amber-400');
+        if (impacto) {
+          const cambios = [];
+          if (impacto.cambia_codigo) cambios.push('código ' + impacto.antes.codigo + ' → ' + codigo.value.trim());
+          if (impacto.cambia_precio) cambios.push('precio ' + impacto.antes.precio_txt + ' → ' + impacto.precio_nuevo_txt);
+          if (cambios.length && impacto.pendientes) {
+            linea('Al guardar se actualizan ' + plural(impacto.pendientes, 'viaje pendiente', 'viajes pendientes') + ' (' + cambios.join(', ') + ').' + (impacto.enviados ? ' Los ' + plural(impacto.enviados, 'viaje enviado', 'viajes enviados') + ' conservan su precio.' : ''), 'font-semibold text-ink');
+          } else if (cambios.length) {
+            linea('Al guardar cambian ' + cambios.join(' y ') + '. No hay viajes pendientes que actualizar.', 'text-ink');
+          } else {
+            linea('Sin cambios respecto a lo guardado.', 'text-soft');
+          }
+        }
+      } else {
+        linea('Ruta nueva: ' + etiqueta + ' todavía no está registrada.', 'font-semibold text-emerald-700 dark:text-emerald-400');
+      }
+      if (impacto && impacto.comparte_con.length) {
+        linea('El código ' + codigo.value.trim() + ' ya lo usa: ' + impacto.comparte_con.join(', ') + '. Está bien si es la misma empresa con varias bodegas.', 'text-soft');
+      }
+      const llegan = rutas.filter(r => r.llegada_id === idLlegada() && !mismaRuta(r));
+      const salen = rutas.filter(r => r.salida_id === idSalida() && !mismaRuta(r));
+      const regreso = idSalida() !== idLlegada()
+        ? rutas.find(r => r.salida_id === idLlegada() && r.llegada_id === idSalida())
+        : null;
+      if (llegan.length) linea('Otras rutas que llegan a ' + (nombre(llegada) || 'esa estación') + ': ' + lista(llegan) + '.', 'text-soft');
+      if (salen.length) linea('Otras rutas que salen de ' + (nombre(salida) || 'esa estación') + ': ' + lista(salen) + '.', 'text-soft');
+      if (regreso) linea('Ruta de regreso ya registrada: ' + regreso.etiqueta + ' (código ' + regreso.codigo + ').', 'text-soft');
+      estado.hidden = false;
+    }
+
+    async function consultarImpacto() {
+      if (!idSalida() || !idLlegada()) { impacto = null; describirRuta(); return; }
+      const q = new URLSearchParams({salida: idSalida(), llegada: idLlegada(), codigo: codigo.value, precio: precio.value, moneda: moneda.value});
+      try {
+        const r = await fetch('/rutas/vista-previa?' + q.toString(), {headers: {Accept: 'application/json'}});
+        impacto = r.ok ? await r.json() : null;
+      } catch (_) { impacto = null; }
+      describirRuta();
+    }
+    function programarImpacto() { describirRuta(); clearTimeout(temporizador); temporizador = setTimeout(consultarImpacto, 250); }
+
+    // --- edición: las estaciones quedan fijas ---
+    function bloquearEstaciones(bloquear, sId, lId) {
+      [salida, llegada].forEach(s => { s.disabled = bloquear; });
+      fijoSalida.disabled = fijoLlegada.disabled = !bloquear;
+      fijoSalida.value = bloquear ? sId : '';
+      fijoLlegada.value = bloquear ? lId : '';
+    }
+    window.editarRuta = function (boton) {
+      salida.value = boton.dataset.salida;
+      llegada.value = boton.dataset.llegada;
+      bloquearEstaciones(true, boton.dataset.salida, boton.dataset.llegada);
+      codigo.value = boton.dataset.codigo;
+      precio.value = boton.dataset.precio;
+      moneda.value = boton.dataset.moneda;
+      document.getElementById('edicion-nombre').textContent = boton.dataset.etiqueta;
+      aviso.hidden = false;
+      impacto = null;
+      programarImpacto();
+      document.getElementById('form-ruta').scrollIntoView({behavior: 'smooth', block: 'center'});
+      precio.focus();
+    };
+    document.getElementById('cancelar-edicion')?.addEventListener('click', () => {
+      bloquearEstaciones(false);
+      salida.value = llegada.value = codigo.value = precio.value = '';
+      moneda.value = 'CRC';
+      aviso.hidden = true;
+      impacto = null;
+      describirRuta();
+    });
+
+    window.confirmarEliminar = function (form) {
+      const pend = Number(form.dataset.pendientes), total = Number(form.dataset.total);
+      let msg = '¿Eliminar esta ruta? Los viajes históricos conservan su código y precio.';
+      if (pend) msg = 'Esta ruta tiene ' + plural(pend, 'viaje pendiente', 'viajes pendientes') + '. Si la elimina, esos viajes no se podrán editar hasta que vuelva a crear la ruta (los enviados no cambian).\n\n¿Eliminarla de todos modos?';
+      else if (total) msg = 'Esta ruta tiene ' + plural(total, 'viaje', 'viajes') + ' ya enviados; conservan su código y precio.\n\n¿Eliminar la ruta?';
+      return confirm(msg);
+    };
+
+    // --- tabla: búsqueda, orden y filtros ---
+    const cuerpo = document.querySelector('#tabla-rutas tbody');
+    const filas = cuerpo ? Array.from(cuerpo.querySelectorAll('tr[data-ruta]')) : [];
+    const buscar = document.getElementById('rutas-buscar');
+    const orden = document.getElementById('rutas-orden');
+    const soloCompartidas = document.getElementById('rutas-solo-compartidas');
+    const soloProblemas = document.getElementById('rutas-solo-problemas');
+    const contador = document.getElementById('rutas-contador');
+    const sinResultados = document.getElementById('rutas-sin-resultados');
+    const criterios = {
+      salida: ['salida', 'llegada', 'codigo'],
+      llegada: ['llegada', 'salida', 'codigo'],
+      codigo: ['codigo', 'salida', 'llegada'],
+    };
+    const comparar = (a, b) => a.localeCompare(b, 'es', {numeric: true, sensitivity: 'base'});
+
+    function actualizarTabla() {
+      if (!cuerpo) return;
+      const termino = normalizar(buscar?.value).trim();
+      const claves = criterios[orden?.value] || criterios.salida;
+      filas.sort((a, b) => {
+        for (const k of claves) { const c = comparar(a.dataset[k], b.dataset[k]); if (c) return c; }
+        return 0;
+      });
+      let visibles = 0;
+      filas.forEach(fila => {
+        cuerpo.insertBefore(fila, sinResultados);
+        const coincide = normalizar(fila.dataset.buscar).includes(termino)
+          && (!soloCompartidas?.checked || fila.dataset.compartida === '1')
+          && (!soloProblemas?.checked || fila.dataset.problema === '1');
+        fila.hidden = !coincide;
+        if (coincide) visibles++;
+      });
+      sinResultados.hidden = visibles > 0;
+      contador.textContent = visibles === filas.length
+        ? plural(filas.length, 'ruta', 'rutas')
+        : visibles + ' de ' + filas.length + ' rutas';
+    }
+
+    [codigo, precio].forEach(el => el?.addEventListener('input', programarImpacto));
+    [salida, llegada, moneda].forEach(el => el?.addEventListener('change', programarImpacto));
+    [buscar, orden, soloCompartidas, soloProblemas].forEach(el => el?.addEventListener('input', actualizarTabla));
+    window.filtrarCodigo = function (valor) {
+      if (!buscar) return;
+      buscar.value = valor;
+      if (soloCompartidas) soloCompartidas.checked = false;
+      if (soloProblemas) soloProblemas.checked = false;
+      actualizarTabla();
+      buscar.scrollIntoView({behavior: 'smooth', block: 'center'});
+    };
+    actualizarTabla();
+    describirRuta();
+    {% if ruta_prefill_salida %}if (idSalida() && idLlegada()) consultarImpacto(); codigo?.focus({preventScroll: true});{% endif %}
+  })();
+</script>
+{% endblock %}

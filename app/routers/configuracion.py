@@ -2,26 +2,17 @@ from __future__ import annotations
 
 import asyncio
 import re
-from urllib.parse import urlencode
 from zipfile import BadZipFile
 
 from fastapi import APIRouter, File, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from openpyxl.utils.exceptions import InvalidFileException
 
-from app.config import gemini_settings, load_config, save_config, save_gemini_settings
+from app.config import EN_LA_NUBE, gemini_settings, load_config, save_config, save_gemini_settings
 from app.db import excel_repo
 from app.db.excel_repo import ExcelBloqueadoError
 from app.db.plantilla_base import LibroInvalidoError
-from app.services.fechas import a_float
 from app.services.ia import IaNoConfiguradaError, IaServicioError, probar_gemini
-from app.services.rutas import (
-    analizar_rutas,
-    eliminar_ruta as quitar_ruta,
-    guardar_ruta as aplicar_ruta,
-    texto_precio,
-    validar_ruta,
-)
 
 router = APIRouter(prefix="/configuracion")
 
@@ -38,36 +29,8 @@ def _config_visible() -> dict:
     return cfg
 
 
-def _rutas_visibles(cfg: dict | None = None) -> list[dict]:
-    return [
-        {**ruta, "precio_txt": texto_precio(ruta["precio"], ruta["moneda"])}
-        for ruta in analizar_rutas(cfg)
-    ]
-
-
-def _rutas_con_codigo(codigo: str, rutas: list[dict] | None = None) -> list[dict]:
-    buscado = codigo.strip().casefold()
-    if not buscado:
-        return []
-    return [r for r in (rutas if rutas is not None else _rutas_visibles()) if r["codigo"].casefold() == buscado]
-
-
 def _contexto(request: Request, *, errores: list[str] | None = None, **extra) -> dict:
-    estaciones = sorted(
-        excel_repo.leer("Empresas"),
-        key=lambda e: str(e.get("NombreEmpresa") or "").casefold(),
-    )
-    rutas = _rutas_visibles()
-    codigo_repetido = str(request.query_params.get("codigo_repetido") or "")
-    activas = {str(e.get("ID_Empresa")) for e in estaciones if e.get("Estado") == "Activo"}
-    # Enlaces de la IA: /configuracion?ruta_salida=..&ruta_llegada=.. dejan el formulario preseleccionado.
-    prefill_salida = str(request.query_params.get("ruta_salida") or "")
-    prefill_llegada = str(request.query_params.get("ruta_llegada") or "")
-    if prefill_salida not in activas or prefill_llegada not in activas:
-        prefill_salida = prefill_llegada = ""
     contexto = {
-        "ruta_prefill_salida": prefill_salida,
-        "ruta_prefill_llegada": prefill_llegada,
         "titulo": "Configuración",
         "activo": "configuracion",
         "cfg": _config_visible(),
@@ -77,11 +40,8 @@ def _contexto(request: Request, *, errores: list[str] | None = None, **extra) ->
         "ia_cfg": gemini_settings(),
         "ia_guardada": False,
         "ia_probada": False,
-        "ruta_guardada": False,
-        "estaciones": estaciones,
-        "estaciones_activas": [e for e in estaciones if e.get("Estado") == "Activo"],
-        "rutas_configuradas": rutas,
-        "rutas_mismo_codigo": _rutas_con_codigo(codigo_repetido, rutas),
+        "total_rutas": len(load_config().get("rutas_configuradas") or []),
+        "en_la_nube": EN_LA_NUBE,
     }
     contexto.update(extra)
     return contexto
@@ -98,7 +58,6 @@ async def pagina(request: Request):
             importado=request.query_params.get("importado") == "1",
             ia_guardada=request.query_params.get("ia_guardada") == "1",
             ia_probada=request.query_params.get("ia_probada") == "1",
-            ruta_guardada=request.query_params.get("ruta_guardada") == "1",
         ),
     )
 
@@ -167,37 +126,21 @@ async def guardar(request: Request):
     return RedirectResponse("/configuracion?guardado=1", status_code=303)
 
 
-@router.post("/rutas", response_class=HTMLResponse)
-async def guardar_ruta(request: Request):
-    form = await request.form()
-    salida = str(form.get("ID_Salida") or "").strip()
-    llegada = str(form.get("ID_Llegada") or "").strip()
-    codigo = str(form.get("Codigo") or "").strip()
-    precio_raw = str(form.get("Precio") or "").strip()
-    moneda = str(form.get("Moneda") or "CRC").strip().upper()
-    errores = validar_ruta(salida, llegada, codigo, precio_raw, moneda)
-    if errores:
+@router.post("/ia", response_class=HTMLResponse)
+async def guardar_ia(request: Request):
+    if EN_LA_NUBE:
         return request.app.state.templates.TemplateResponse(
             request,
             "configuracion.html",
-            _contexto(request, errores=errores),
+            _contexto(
+                request,
+                errores=[
+                    "En la nube la clave de Gemini no se guarda desde aquí: defina GEMINI_API_KEY, GEMINI_MODEL y "
+                    "GEMINI_ENABLED en las variables de entorno de Vercel y vuelva a publicar."
+                ],
+            ),
             status_code=422,
         )
-    resultado = aplicar_ruta(salida, llegada, codigo, a_float(precio_raw), moneda)
-    query = {"ruta_guardada": "1"}
-    if resultado["codigo_compartido"]:
-        query["codigo_repetido"] = codigo
-    return RedirectResponse(f"/configuracion?{urlencode(query)}#rutas", status_code=303)
-
-
-@router.post("/rutas/{salida}/{llegada}/eliminar")
-async def eliminar_ruta(salida: str, llegada: str):
-    quitar_ruta(salida, llegada)
-    return RedirectResponse("/configuracion#rutas", status_code=303)
-
-
-@router.post("/ia", response_class=HTMLResponse)
-async def guardar_ia(request: Request):
     form = await request.form()
     clave_nueva = str(form.get("gemini_api_key") or "").strip()
     modelo = str(form.get("gemini_model") or "gemini-3.6-flash").strip()

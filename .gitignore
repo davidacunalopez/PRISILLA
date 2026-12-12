@@ -2,6 +2,9 @@
 # Solo viaja el CÓDIGO. Todo lo que la app escribe o lo que es de una sola
 # máquina se queda local y nunca se ve en `git status` de la otra.
 
+# --- Node: solo para compilar Tailwind; el CSS compilado sí se versiona ---
+node_modules/
+
 # --- Entorno de Python (cada máquina crea el suyo con iniciar_app.bat) ---
 .venv/
 venv/

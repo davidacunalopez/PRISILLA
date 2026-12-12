@@ -4,7 +4,7 @@ La IA nunca escribe. Gemini solo "llama herramientas"; aquí cada llamada se con
 1. se valida con las mismas reglas que los formularios,
 2. se muestra a la usuaria con el detalle exacto de lo que cambiará,
 3. solo se ejecuta cuando ella la confirma, una sola vez, y se vuelve a validar en ese momento,
-4. queda registrada en data/ia_cambios.jsonl.
+4. queda registrada en data/ia_cambios.jsonl (local) o en la tabla ia_cambios (Supabase).
 
 Las acciones viven por área (acciones_rutas, acciones_flota, acciones_viajes); este módulo guarda las propuestas
 pendientes y las aplica. Todo lo que viene del modelo (nombres, códigos, precios) se trata como no confiable.
@@ -18,8 +18,10 @@ import threading
 import time
 from datetime import datetime
 
+from app.config import EN_LA_NUBE
 from app.db import excel_repo
 from app.db.excel_repo import ExcelBloqueadoError
+from app.db.supabase_client import SupabaseError
 from app.services.acciones_base import Accion, Dependencia, Plan, PropuestaInvalida, plural
 from app.services.acciones_flota import ACCIONES_FLOTA
 from app.services.acciones_rutas import ACCIONES_RUTAS
@@ -36,16 +38,90 @@ __all__ = [
     "preparar_propuestas", "propuestas_del_lote",
 ]
 
-_pendientes: dict[str, dict] = {}
-_candado = threading.Lock()
+class _AlmacenLocal:
+    """Propuestas pendientes en memoria: sirve en el equipo local, donde un solo proceso atiende todo."""
+
+    def __init__(self) -> None:
+        self._datos: dict[str, dict] = {}
+        self._candado = threading.Lock()
+
+    def _limpiar(self) -> None:
+        ahora = time.time()
+        for token in [t for t, p in self._datos.items() if p["expira"] < ahora]:
+            del self._datos[token]
+        while len(self._datos) > MAX_PENDIENTES:
+            del self._datos[next(iter(self._datos))]
+
+    def guardar(self, token: str, propuesta: dict) -> None:
+        with self._candado:
+            self._limpiar()
+            self._datos[token] = propuesta
+
+    def sacar(self, token: str) -> dict | None:
+        with self._candado:
+            self._limpiar()
+            return self._datos.pop(token, None)
+
+    def del_lote(self, lote: str) -> list[tuple[str, dict]]:
+        with self._candado:
+            self._limpiar()
+            return sorted(((t, p) for t, p in self._datos.items() if p["lote"] == lote), key=lambda x: x[1]["orden"])
 
 
-def _limpiar() -> None:
-    ahora = time.time()
-    for token in [t for t, p in _pendientes.items() if p["expira"] < ahora]:
-        del _pendientes[token]
-    while len(_pendientes) > MAX_PENDIENTES:
-        del _pendientes[next(iter(_pendientes))]
+class _AlmacenNube:
+    """Propuestas pendientes en Supabase (tabla ia_propuestas).
+
+    En Vercel cada petición puede atenderla otra instancia, así que la memoria del proceso no sirve:
+    la propuesta debe sobrevivir entre «preguntar» y «confirmar».
+    """
+
+    TABLA = "ia_propuestas"
+
+    def _limpiar(self) -> None:
+        from app.db import supabase_client as sb
+
+        sb.rest("DELETE", self.TABLA, params={"expira": f"lt.{time.time()}"})
+
+    def guardar(self, token: str, propuesta: dict) -> None:
+        from app.db import supabase_client as sb
+
+        sb.rest(
+            "POST",
+            self.TABLA,
+            params={"on_conflict": "token"},
+            json={
+                "token": token,
+                "lote": propuesta["lote"],
+                "orden": propuesta["orden"],
+                "expira": propuesta["expira"],
+                "datos": json.loads(json.dumps(propuesta, default=str)),
+            },
+            prefer="resolution=merge-duplicates,return=minimal",
+        )
+        self._limpiar()
+
+    def sacar(self, token: str) -> dict | None:
+        from app.db import supabase_client as sb
+
+        # DELETE ... RETURNING: solo una petición obtiene la fila, así un token sirve una sola vez.
+        filas = sb.rest(
+            "DELETE", self.TABLA, params={"token": f"eq.{token}", "expira": f"gte.{time.time()}"}, prefer="return=representation"
+        )
+        return filas[0]["datos"] if filas else None
+
+    def del_lote(self, lote: str) -> list[tuple[str, dict]]:
+        from app.db import supabase_client as sb
+
+        filas = sb.rest(
+            "GET",
+            self.TABLA,
+            params={"select": "token,datos", "lote": f"eq.{lote}", "expira": f"gte.{time.time()}", "order": "orden.asc"},
+        )
+        return [(f["token"], f["datos"]) for f in filas or []]
+
+
+almacen = _AlmacenNube() if EN_LA_NUBE else _AlmacenLocal()
+_pendientes = getattr(almacen, "_datos", {})  # alias para las pruebas del modo local
 
 
 def _vista(propuesta: dict, token: str = "", error: str = "") -> dict:
@@ -92,9 +168,7 @@ def preparar_propuestas(llamadas: list[tuple[str, dict]]) -> list[dict]:
             "orden": orden,
         }
         orden += 1
-        with _candado:
-            _limpiar()
-            _pendientes[token] = propuesta
+        almacen.guardar(token, propuesta)
         vistas.append(_vista(propuesta, token))
     omitidas = len(llamadas) - MAX_PROPUESTAS
     if omitidas > 0:
@@ -111,16 +185,12 @@ def propuestas_del_lote(lote: str) -> list[dict]:
     """Propuestas que siguen pendientes de una misma respuesta de la IA, en su orden original."""
     if not lote:
         return []
-    with _candado:
-        _limpiar()
-        del_lote = sorted(((t, p) for t, p in _pendientes.items() if p["lote"] == lote), key=lambda x: x[1]["orden"])
-        return [_vista(p, t) for t, p in del_lote]
+    return [_vista(p, t) for t, p in almacen.del_lote(lote)]
 
 
 def descartar(token: str) -> str | None:
     """Descarta una propuesta; devuelve su lote (None si ya no estaba pendiente)."""
-    with _candado:
-        propuesta = _pendientes.pop(token, None)
+    propuesta = almacen.sacar(token)
     return None if propuesta is None else propuesta["lote"]
 
 
@@ -135,19 +205,22 @@ def _bitacora(propuesta: dict, ok: bool, mensaje: str, antes: dict | None) -> No
         "antes": antes,
     }
     try:
+        if EN_LA_NUBE:
+            from app.db import supabase_client as sb
+
+            sb.rest("POST", "ia_cambios", json={"datos": json.loads(json.dumps(registro, default=str))}, prefer="return=minimal")
+            return
         ruta = excel_repo.EXCEL_PATH.parent / "ia_cambios.jsonl"
         ruta.parent.mkdir(parents=True, exist_ok=True)
         with ruta.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(registro, ensure_ascii=False, default=str) + "\n")
-    except OSError:
+    except (OSError, SupabaseError):
         pass  # la bitácora nunca debe impedir ni deshacer un cambio ya confirmado
 
 
 def aplicar(token: str) -> dict:
     """Ejecuta una propuesta confirmada. Cada token sirve una sola vez."""
-    with _candado:
-        _limpiar()
-        propuesta = _pendientes.pop(token, None)
+    propuesta = almacen.sacar(token)
     if propuesta is None:
         return {
             "ok": False,
@@ -161,15 +234,13 @@ def aplicar(token: str) -> dict:
         mensaje, antes = accion.ejecutar(propuesta["datos"])
         ok = True
     except Dependencia as exc:
-        with _candado:
-            _pendientes[token] = propuesta
+        almacen.guardar(token, propuesta)
         return {"ok": False, "titulo": propuesta["titulo"], "lote": propuesta["lote"], "mensaje": str(exc)}
     except PropuestaInvalida as exc:
         ok, mensaje = False, str(exc)
-    except (ExcelBloqueadoError, OSError) as exc:
+    except (ExcelBloqueadoError, OSError, SupabaseError) as exc:
         # Fallo transitorio (por ejemplo, el Excel abierto): se conserva para reintentar.
-        with _candado:
-            _pendientes[token] = propuesta
+        almacen.guardar(token, propuesta)
         ok, mensaje = False, f"{exc} Puede volver a intentarlo."
     except KeyError:
         ok, mensaje = False, "No se encontró el registro que se iba a modificar."

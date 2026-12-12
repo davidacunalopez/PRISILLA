@@ -1,3 +1,7 @@
+/* Fuentes locales (sin depender de Internet). */
+@font-face { font-family: "Inter Variable"; font-style: normal; font-display: swap; font-weight: 100 900; src: url("/static/vendor/fonts/inter-latin.woff2") format("woff2-variations"); }
+@font-face { font-family: "Sora Variable"; font-style: normal; font-display: swap; font-weight: 100 800; src: url("/static/vendor/fonts/sora-latin.woff2") format("woff2-variations"); }
+
 :root {
   --c-bg: 245 246 251;
   --c-surface: 255 255 255;
@@ -87,3 +91,6 @@ html.dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert
 .theme-icon-moon { display: none; }
 html.dark .theme-icon-sun { display: none; }
 html.dark .theme-icon-moon { display: inline-flex; }
+
+/* El atributo hidden debe ganar siempre a utilidades como flex o grid. */
+[hidden] { display: none !important; }

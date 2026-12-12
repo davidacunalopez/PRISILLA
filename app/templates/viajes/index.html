@@ -10,118 +10,143 @@
 </a>
 {% endblock %}
 {% block content %}
-{% if exportado %}
+{% if exportado and not en_la_nube %}
 {{ alert("success", title="Exportación creada", message="El archivo " ~ exportado ~ " se guardó dentro de data/exportaciones.") }}
 <form method="post" action="/viajes/abrir-exportaciones" hx-boost="false" class="-mt-3 mb-5"><button type="submit" class="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-medium text-ink transition hover:bg-surface2">{{ icon("folder", "w-4 h-4") }} Abrir carpeta</button></form>
 {% endif %}
 {% if errores_mensaje %}{{ alert("danger", title="No se pudo generar el mensaje", items=errores_mensaje) }}{% endif %}
-{% if mensaje_generado %}
+{% if avisos_filtro %}{{ alert("warning", title="Revise los filtros", items=avisos_filtro) }}{% endif %}
+{% if mensaje_generado and envio %}
 <section id="mensaje-contadora" class="mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 card-shadow dark:border-emerald-900/50 dark:bg-surface2">
   <div class="flex flex-wrap items-start justify-between gap-3">
     <div>
-      <h3 class="font-display text-lg font-semibold text-ink">Mensaje para la contadora</h3>
-      <p class="mt-1 text-sm text-emerald-700 dark:text-emerald-400">Los viajes incluidos quedaron marcados como enviados y sus precios fueron congelados.</p>
+      <h3 class="font-display text-lg font-semibold text-ink">Vista previa del mensaje para la contadora</h3>
+      <p class="mt-1 text-sm text-emerald-700 dark:text-emerald-400">{{ envio.n }} viaje{{ '' if envio.n == 1 else 's' }} pendiente{{ '' if envio.n == 1 else 's' }}{% for t in envio.totales %} · {{ t.texto }} {{ t.moneda }}{% endfor %}. Todavía no se marcó nada como enviado.</p>
     </div>
     <button type="button" id="copiar-mensaje" class="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-primary/30 transition hover:-translate-y-0.5">{{ icon("copy", "w-4 h-4") }} Copiar mensaje</button>
   </div>
   <textarea id="texto-mensaje" readonly rows="12" class="mt-4 w-full rounded-xl border border-emerald-200 bg-surface p-4 font-mono text-sm leading-6 text-ink dark:border-emerald-900/50">{{ mensaje_generado }}</textarea>
   <p id="estado-copia" class="mt-2 text-xs text-emerald-700 dark:text-emerald-400" aria-live="polite"></p>
+  <form method="post" action="/viajes/confirmar-envio" hx-boost="false" class="mt-3 flex flex-wrap items-center gap-3 border-t border-emerald-200 pt-4 dark:border-emerald-900/50">
+    <input type="hidden" name="query" value="{{ query_export }}">
+    {% for id in envio.ids %}<input type="hidden" name="ids" value="{{ id }}">{% endfor %}
+    <button type="submit" class="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-semibold text-[rgb(var(--c-accent-ink))] shadow-sm shadow-accent/30 transition hover:-translate-y-0.5">{{ icon("send", "w-4 h-4") }} Ya lo envié: marcar {{ envio.n }} como enviado{{ '' if envio.n == 1 else 's' }}</button>
+    <a href="/viajes{% if query_export %}?{{ query_export }}{% endif %}" class="text-sm font-medium text-soft hover:underline">Descartar vista previa</a>
+    <p class="basis-full text-xs text-soft">Al marcarlos, sus precios quedan congelados. Si no los marca, siguen pendientes y toman los cambios de tarifa.</p>
+  </form>
 </section>
 {% endif %}
-<form method="get" class="mb-5 grid gap-3 rounded-2xl border border-line bg-surface p-4 card-shadow sm:grid-cols-2 lg:grid-cols-4">
-  <label class="text-sm">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Desde</span>
-    <input type="date" name="desde" value="{{ filtros.desde or '' }}" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
-  </label>
-  <label class="text-sm">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Hasta</span>
-    <input type="date" name="hasta" value="{{ filtros.hasta or '' }}" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
-  </label>
-  <label class="text-sm">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Semanas</span>
-    <select name="semana" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
-      <option value="">Todas</option>
-      {% for s in semanas %}<option value="{{ s.value }}" {% if filtros.semana == s.value %}selected{% endif %}>{{ s.label }}</option>{% endfor %}
-    </select>
-  </label>
-  <label class="text-sm">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Categoría</span>
-    <select name="categoria" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
-      <option value="">Todas</option>
-      {% for categoria in categorias %}<option value="{{ categoria }}" {% if filtros.categoria == categoria %}selected{% endif %}>{{ categoria }}</option>{% endfor %}
-    </select>
-  </label>
-  <label class="text-sm">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Salida</span>
-    <select name="salida" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
-      <option value="">Todas</option>
-      {% for e in empresas %}
-      <option value="{{ e.ID_Empresa }}" {% if filtros.salida == e.ID_Empresa %}selected{% endif %}>{{ e.NombreEmpresa }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <label class="text-sm">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Llegada</span>
-    <select name="llegada" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
-      <option value="">Todas</option>
-      {% for e in empresas %}
-      <option value="{{ e.ID_Empresa }}" {% if filtros.llegada == e.ID_Empresa %}selected{% endif %}>{{ e.NombreEmpresa }}</option>
-      {% endfor %}
-    </select>
-  </label>
-  <label class="text-sm">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Contenedor</span>
-    <input type="text" name="contenedor" value="{{ filtros.contenedor or '' }}" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
-  </label>
-  <label class="text-sm">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Chasis</span>
-    <input type="text" name="chasis" value="{{ filtros.chasis or '' }}" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
-  </label>
-  <label class="text-sm sm:col-span-2">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Guía / TIR / Manifiesto</span>
-    <input type="text" name="guia" value="{{ filtros.guia or '' }}" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
-  </label>
-  <label class="text-sm">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Código de ruta</span>
-    <input type="text" name="codigo" value="{{ filtros.codigo or '' }}" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
-  </label>
-  <label class="text-sm">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Empresa de trabajo</span>
-    <select name="empresa_trabajo" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
-      <option value="">Todas</option>
-      {% for empresa in empresas_trabajo %}<option value="{{ empresa }}" {% if filtros.empresa_trabajo == empresa %}selected{% endif %}>{{ empresa }}</option>{% endfor %}
-    </select>
-  </label>
-  <label class="text-sm">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Moneda</span>
-    <select name="moneda" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
-      <option value="">Todas</option>
-      {% for moneda in monedas %}<option value="{{ moneda }}" {% if filtros.moneda == moneda %}selected{% endif %}>{{ moneda }}</option>{% endfor %}
-    </select>
-  </label>
-  <label class="text-sm">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Precio</span>
-    <input type="number" min="0" step="0.01" name="precio" value="{{ filtros.precio or '' }}" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15" placeholder="Tarifa exacta">
-  </label>
-  <label class="text-sm">
-    <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Enviada</span>
-    <select name="enviada" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
-      <option value="">Todas</option>
-      <option value="no" {% if filtros.enviada == 'no' %}selected{% endif %}>Pendientes</option>
-      <option value="si" {% if filtros.enviada == 'si' %}selected{% endif %}>Enviadas</option>
-    </select>
-  </label>
-  <div class="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-4">
+
+<form id="form-filtros" method="get" action="/viajes" class="mb-5 rounded-2xl border border-line bg-surface p-4 card-shadow">
+  <div class="mb-3 flex flex-wrap items-center gap-2 text-sm">
+    <span class="text-xs font-semibold uppercase tracking-wider text-soft">Atajos</span>
+    {% for a in atajos %}<a href="{{ a.href }}" class="rounded-full border px-3 py-1 text-xs font-semibold transition {{ 'border-primary bg-primary/10 text-primary' if a.activo else 'border-line text-ink hover:bg-surface2' }}">{{ a.texto }}</a>{% endfor %}
+  </div>
+  <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-12">
+    <label class="text-sm xl:col-span-2">
+      <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Desde</span>
+      <input type="date" name="desde" value="{{ filtros.desde or '' }}" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+    </label>
+    <label class="text-sm xl:col-span-2">
+      <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Hasta</span>
+      <input type="date" name="hasta" value="{{ filtros.hasta or '' }}" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+    </label>
+    <div class="text-sm sm:col-span-2 xl:col-span-4">
+      <label for="filtro-ruta" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Ruta</label>
+      <div id="cb-filtro-ruta" class="relative">
+        <input id="filtro-ruta" data-cb-input type="text" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+        <ul data-cb-lista hidden class="absolute z-30 mt-1 max-h-72 w-full overflow-auto rounded-xl border border-line bg-surface py-1 shadow-xl"></ul>
+      </div>
+    </div>
+    <label class="text-sm xl:col-span-2">
+      <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Enviada</span>
+      <select name="enviada" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+        <option value="">Todas</option>
+        <option value="no" {% if filtros.enviada == 'no' %}selected{% endif %}>Pendientes</option>
+        <option value="si" {% if filtros.enviada == 'si' %}selected{% endif %}>Enviadas</option>
+      </select>
+    </label>
+    <label class="text-sm sm:col-span-2 xl:col-span-12">
+      <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Buscar <span class="font-normal normal-case tracking-normal">(contenedor, chasis, guía o código de ruta exacto)</span></span>
+      <input type="search" name="buscar" value="{{ filtros.buscar or '' }}" placeholder="Ej. MSKU1234 o 51" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+    </label>
+  </div>
+
+  <details class="mt-3 rounded-xl border border-line bg-surface2/50 px-4 py-2" {% if filtros_avanzados_activos %}open{% endif %}>
+    <summary class="cursor-pointer select-none text-sm font-semibold text-ink">Más filtros{% if filtros_avanzados_activos %} <span class="ml-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">activos</span>{% endif %}</summary>
+    <div class="mt-3 grid gap-3 pb-2 sm:grid-cols-2 xl:grid-cols-4">
+      <label class="text-sm">
+        <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Semana</span>
+        <select name="semana" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+          <option value="">Todas</option>
+          {% for s in semanas %}<option value="{{ s.value }}" {% if filtros.semana == s.value %}selected{% endif %}>{{ s.label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">
+        <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Año de la semana</span>
+        <select name="anio" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+          <option value="">Todos</option>
+          {% for a in anios %}<option value="{{ a }}" {% if filtros.anio == a|string %}selected{% endif %}>{{ a }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">
+        <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Categoría</span>
+        <select name="categoria" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+          <option value="">Todas</option>
+          {% for categoria in categorias %}<option value="{{ categoria }}" {% if filtros.categoria == categoria %}selected{% endif %}>{{ categoria }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">
+        <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Empresa de trabajo</span>
+        <select name="empresa_trabajo" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+          <option value="">Todas</option>
+          {% for empresa in empresas_trabajo %}<option value="{{ empresa }}" {% if filtros.empresa_trabajo == empresa %}selected{% endif %}>{{ empresa }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">
+        <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Salida</span>
+        <select id="filtro-salida" name="salida" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+          <option value="">Todas</option>
+          {% for e in estaciones_filtro %}<option value="{{ e.id }}" {% if filtros.salida == e.id %}selected{% endif %}>{{ e.nombre }}{% if e.archivada %} (archivada){% endif %}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">
+        <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Llegada</span>
+        <select id="filtro-llegada" name="llegada" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+          <option value="">Todas</option>
+          {% for e in estaciones_filtro %}<option value="{{ e.id }}" {% if filtros.llegada == e.id %}selected{% endif %}>{{ e.nombre }}{% if e.archivada %} (archivada){% endif %}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">
+        <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Código de ruta (exacto)</span>
+        <input type="text" name="codigo" value="{{ filtros.codigo or '' }}" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+      </label>
+      <label class="text-sm">
+        <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Moneda</span>
+        <select name="moneda" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">
+          <option value="">Todas</option>
+          {% for moneda in monedas %}<option value="{{ moneda }}" {% if filtros.moneda == moneda %}selected{% endif %}>{{ moneda }}</option>{% endfor %}
+        </select>
+      </label>
+      <label class="text-sm">
+        <span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Precio</span>
+        <input type="number" min="0" step="0.01" name="precio" value="{{ filtros.precio or '' }}" class="w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15" placeholder="Tarifa exacta">
+      </label>
+    </div>
+  </details>
+
+  <div class="mt-4 flex flex-wrap items-center gap-2">
     <button class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-primary/30 transition hover:-translate-y-0.5" type="submit">Filtrar</button>
     <a class="rounded-xl border border-line bg-surface px-4 py-2 text-sm font-medium text-ink transition hover:bg-surface2" href="/viajes">Limpiar</a>
+    <span class="mx-1 hidden h-6 w-px bg-line sm:block"></span>
     <a class="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-medium text-ink transition hover:bg-surface2" hx-boost="false"
        href="/viajes/exportar/xlsx{% if query_export %}?{{ query_export }}{% endif %}">{{ icon("download", "w-4 h-4") }} Excel</a>
     <a class="inline-flex items-center gap-1.5 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-medium text-ink transition hover:bg-surface2" hx-boost="false"
        href="/viajes/exportar/csv{% if query_export %}?{{ query_export }}{% endif %}">{{ icon("download", "w-4 h-4") }} CSV</a>
-      <button form="generar-mensaje-form" type="submit" class="inline-flex items-center gap-1.5 rounded-xl bg-accent px-5 py-2 text-sm font-semibold text-[rgb(var(--c-accent-ink))] shadow-sm shadow-accent/30 transition hover:-translate-y-0.5" onclick="return confirm('¿Generar el mensaje con los viajes pendientes del filtro y marcarlos como enviados?')">{{ icon("send", "w-4 h-4") }} Generar mensaje</button>
-      <label class="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-sm {% if not ia_lista %}cursor-not-allowed opacity-50{% endif %}" title="{% if ia_lista %}Gemini mejorará la redacción sin cambiar las cifras{% else %}Configure Gemini para habilitar esta opción{% endif %}">
-        <input form="generar-mensaje-form" type="checkbox" name="usar_ia" value="1" {% if not ia_lista %}disabled{% endif %} class="accent-primary"> Con IA {{ icon("sparkle", "w-3.5 h-3.5 text-accent") }}
-      </label>
+    <button form="generar-mensaje-form" type="submit" class="inline-flex items-center gap-1.5 rounded-xl bg-accent px-5 py-2 text-sm font-semibold text-[rgb(var(--c-accent-ink))] shadow-sm shadow-accent/30 transition hover:-translate-y-0.5" title="Arma el mensaje con los viajes pendientes del filtro. No marca nada como enviado.">{{ icon("send", "w-4 h-4") }} Vista previa del mensaje</button>
+    <label class="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-sm {% if not ia_lista %}cursor-not-allowed opacity-50{% endif %}" title="{% if ia_lista %}Gemini mejorará la redacción sin cambiar las cifras{% else %}Configure Gemini para habilitar esta opción{% endif %}">
+      <input form="generar-mensaje-form" type="checkbox" name="usar_ia" value="1" {% if not ia_lista %}disabled{% endif %} class="accent-primary"> Con IA {{ icon("sparkle", "w-3.5 h-3.5 text-accent") }}
+    </label>
   </div>
 </form>
 <form id="generar-mensaje-form" method="post" action="/viajes/generar-mensaje" hx-boost="false" class="hidden">
@@ -130,7 +155,7 @@
 
 {% if filas %}
 <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-  <p class="text-sm text-soft">{{ filas|length }} viaje(s) en el filtro actual.</p>
+  <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-soft"><span class="font-semibold text-ink">{{ resumen.total }} viaje(s) en el filtro actual.</span> <span>{{ resumen.pendientes }} pendientes</span> <span>{{ resumen.enviados }} enviados</span>{% for t in resumen.totales %}<span class="rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary">Total {{ t.texto }} {{ t.moneda }}</span>{% endfor %}</p>
   <details id="selector-columnas" class="relative">
     <summary class="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-medium text-ink shadow-sm">{{ icon("filter", "w-4 h-4") }} Columnas</summary>
     <div class="absolute right-0 z-20 mt-2 grid w-64 grid-cols-2 gap-2 rounded-xl border border-line bg-surface p-4 text-sm shadow-xl">
@@ -195,8 +220,35 @@
 {% else %}
 {{ vacio("No hay viajes con esos filtros.", "/viajes/nuevo", "Registrar viaje", "route") }}
 {% endif %}
+<script src="/static/js/combobox.js?v={{ static_version }}"></script>
 <script>
   (function () {
+    // Filtro «Ruta»: elige salida y llegada a la vez; los selects de «Más filtros» son la fuente del valor.
+    const selSalida = document.getElementById('filtro-salida');
+    const selLlegada = document.getElementById('filtro-llegada');
+    const contenedorRuta = document.getElementById('cb-filtro-ruta');
+    if (contenedorRuta && selSalida && selLlegada && window.Combobox) {
+      let aplicando = false;
+      const cbRuta = Combobox.crear(contenedorRuta, {
+        items: {{ rutas_filtro|tojson }},
+        placeholder: 'Todas · escriba código o estación',
+        sinResultados: 'Ningún viaje tiene esa ruta.',
+        alElegir: item => {
+          if (aplicando) return;
+          const [s, l] = item ? item.value.split('|') : ['', ''];
+          selSalida.value = s; selLlegada.value = l;
+        },
+      });
+      if (selSalida.value && selLlegada.value) {
+        aplicando = true; cbRuta.elegir(selSalida.value + '|' + selLlegada.value); aplicando = false;
+      }
+      [selSalida, selLlegada].forEach(sel => sel.addEventListener('change', () => {
+        aplicando = true;
+        if (!cbRuta.elegir(selSalida.value + '|' + selLlegada.value)) cbRuta.limpiar();
+        aplicando = false;
+      }));
+    }
+
     const tabla = document.getElementById('tabla-viajes');
     const ocultasIniciales = ['semana', 'camion', 'chofer', 'contenedor', 'chasis', 'guia', 'estado'];
     let visibles;

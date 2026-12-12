@@ -3,6 +3,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 import os
+import re
 from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -245,7 +246,7 @@ class LibroTemporalTest(unittest.TestCase):
     def test_filtros_de_bitacora_son_los_solicitados(self):
         pagina = TestClient(app).get("/viajes")
         for campo in (
-            "desde", "hasta", "salida", "llegada", "contenedor", "chasis", "guia",
+            "desde", "hasta", "salida", "llegada", "buscar", "anio", "semana",
             "codigo", "empresa_trabajo", "moneda", "precio",
             "categoria", "enviada",
         ):
@@ -656,8 +657,9 @@ class LibroTemporalTest(unittest.TestCase):
 
         formulario = cliente.get(destino)
         self.assertEqual(formulario.status_code, 200)
-        self.assertIn(f'<option value="{salida["ID_Empresa"]}" selected>', formulario.text)
-        self.assertIn(f'<option value="{llegada["ID_Empresa"]}" selected>', formulario.text)
+        self.assertIn(f'id="ID_Salida" name="ID_Salida" value="{salida["ID_Empresa"]}"', formulario.text)
+        self.assertIn(f'id="ID_Llegada" name="ID_Llegada" value="{llegada["ID_Empresa"]}"', formulario.text)
+        self.assertIn("Se conservaron del viaje anterior", formulario.text)
         self.assertIn(f'value="{camion["ID_Camion"]}" data-chofer="" selected', formulario.text)
         self.assertIn('<option value="TCC" selected>', formulario.text)
         self.assertIn('name="Contenedor" type="text" value=""', formulario.text)
@@ -859,7 +861,7 @@ class LibroTemporalTest(unittest.TestCase):
         pagina = TestClient(app).get("/viajes").text
         self.assertIn("Columnas", pagina)
         self.assertIn('data-column-toggle="contenedor"', pagina)
-        self.assertIn("Generar mensaje", pagina)
+        self.assertIn("Vista previa del mensaje", pagina)
 
     def test_migracion_conserva_fecha_de_viajes_anteriores(self):
         excel_repo.insertar(
@@ -946,6 +948,18 @@ class LibroTemporalTest(unittest.TestCase):
         self.assertIn("2 viajes completos de Monte Verde a MB3, a 159 437,49 colones cada uno.", respuesta.text)
         self.assertIn("1 ruptura en Carrusel, a 79 718,75 colones.", respuesta.text)
         self.assertNotIn("3 viajes completos", respuesta.text)
+        # La vista previa no escribe nada: los viajes siguen pendientes hasta confirmar.
+        self.assertFalse(excel_repo.leer_por_id("Viajes", primero["ID_Viaje"])["Enviada"])
+        self.assertFalse(excel_repo.leer_por_id("Viajes", segundo["ID_Viaje"])["Enviada"])
+        ids = re.findall(r'name="ids" value="([^"]+)"', respuesta.text)
+        self.assertEqual(len(ids), 3)  # los dos completos y la ruptura; el ya enviado no entra
+        self.assertIn("Ya lo envié: marcar 3 como enviados", respuesta.text)
+
+        confirmado = TestClient(app).post(
+            "/viajes/confirmar-envio", data={"query": "", "ids": ids}, follow_redirects=False
+        )
+        self.assertEqual(confirmado.status_code, 303)
+        self.assertIn("ok=lote_enviado", confirmado.headers["location"])
         self.assertTrue(excel_repo.leer_por_id("Viajes", primero["ID_Viaje"])["Enviada"])
         self.assertTrue(excel_repo.leer_por_id("Viajes", segundo["ID_Viaje"])["Enviada"])
 
@@ -978,7 +992,7 @@ class LibroTemporalTest(unittest.TestCase):
         self.assertEqual(respuesta.status_code, 200)
         self.assertIn("1 desvío de A a B", respuesta.text)
         self.assertIn("Factura a TCC", ia.call_args.args[0])
-        self.assertTrue(excel_repo.leer_por_id("Viajes", viaje["ID_Viaje"])["Enviada"])
+        self.assertFalse(excel_repo.leer_por_id("Viajes", viaje["ID_Viaje"])["Enviada"])
 
     def test_formato_del_mensaje_es_determinista(self):
         mensaje = generar_mensaje_contadora(
@@ -1015,7 +1029,7 @@ class LibroTemporalTest(unittest.TestCase):
             follow_redirects=False,
         )
         self.assertEqual(respuesta.status_code, 303)
-        pagina = TestClient(app).get("/configuracion")
+        pagina = TestClient(app).get("/rutas")
         self.assertNotIn("ruta interna", pagina.text)
         self.assertIn("R-01", pagina.text)
 

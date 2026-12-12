@@ -17,34 +17,8 @@
   </script>
   <title>{{ titulo }} · {{ general.nombre_app }}</title>
   <link rel="icon" type="image/png" href="/static/logo.png?v={{ static_version }}">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      darkMode: "class",
-      theme: {
-        extend: {
-          colors: {
-            bg: "rgb(var(--c-bg) / <alpha-value>)",
-            surface: "rgb(var(--c-surface) / <alpha-value>)",
-            surface2: "rgb(var(--c-surface-2) / <alpha-value>)",
-            line: "rgb(var(--c-line) / <alpha-value>)",
-            ink: "rgb(var(--c-ink) / <alpha-value>)",
-            soft: "rgb(var(--c-soft) / <alpha-value>)",
-            primary: "rgb(var(--c-primary) / <alpha-value>)",
-            accent: "rgb(var(--c-accent) / <alpha-value>)",
-          },
-          fontFamily: {
-            display: ["Sora", "Inter", "system-ui", "sans-serif"],
-            sans: ["Inter", "system-ui", "sans-serif"],
-          },
-        },
-      },
-    };
-  </script>
-  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+  <link rel="stylesheet" href="/static/tailwind.css?v={{ static_version }}">
+  <script src="/static/vendor/htmx.min.js?v={{ static_version }}" defer></script>
   <link rel="stylesheet" href="/static/app.css?v={{ static_version }}">
 </head>
 <body class="min-h-screen bg-bg font-sans text-ink antialiased" hx-boost="true">
@@ -65,6 +39,7 @@
         {% set items = [
           ("dashboard", "/", "Tablero", "home", true),
           ("viajes", "/viajes", "Viajes", "route", true),
+          ("rutas", "/rutas", "Rutas", "map", true),
           ("gasolina", "/gasolina", "Gasolina", "fuel", true),
           ("camiones", "/camiones", "Camiones", "truck", false),
           ("seguros", "/seguros", "Seguros", "shield", false),
@@ -73,6 +48,7 @@
           ("ia", "/ia", "Pregúntale a la IA", "chat", false),
           ("configuracion", "/configuracion", "Configuración", "cog", false),
         ] %}
+        {% if request.state.perfil and request.state.perfil.es_admin %}{% set items = items + [("usuarios", "/usuarios", "Usuarios", "users", false)] %}{% endif %}
         {% for key, href, label, icon_name, prioridad in items %}
         <a href="{{ href }}"
            class="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm transition
@@ -90,7 +66,15 @@
         </span>
       </nav>
       <div class="mx-3 mb-4 flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2.5">
+        {% if auth_activa() %}
+        <form method="post" action="/salir" hx-boost="false" class="min-w-0">
+          <p class="truncate text-[11px] font-semibold leading-tight text-white/70" title="{{ request.state.usuario or '' }}">{{ request.state.perfil.nombre if request.state.perfil else 'Sesión iniciada' }}</p>
+          <p class="truncate text-[11px] leading-tight text-white/40">{{ request.state.perfil.rol_texto if request.state.perfil else '' }}</p>
+          <button type="submit" class="text-[11px] font-semibold text-white/70 hover:text-white hover:underline">Cerrar sesión</button>
+        </form>
+        {% else %}
         <p class="text-[11px] leading-relaxed text-white/40">Un solo usuario<br>datos en Excel · CRC</p>
+        {% endif %}
         <button type="button" onclick="alternarTema()" aria-label="Cambiar tema" title="Cambiar tema" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white/80 transition hover:bg-white/20 hover:text-white">
           <span class="theme-icon-sun">{{ icon("sun", "w-4 h-4") }}</span>
           <span class="theme-icon-moon">{{ icon("moon", "w-4 h-4") }}</span>
@@ -128,6 +112,7 @@
           "renovado": "Póliza renovada: se cerró el período anterior y se abrió el siguiente.",
           "enviado": "Viaje marcado como enviado a la contadora.",
           "pendiente": "Viaje devuelto a pendientes: vuelve a tomar la tarifa vigente.",
+          "lote_enviado": (request.query_params.get("n") or "0") ~ " viaje(s) marcados como enviados a la contadora. Sus precios quedaron congelados.",
         } %}
         {{ alert("success", message=mensajes_ok.get(codigo_ok, "Acción completada correctamente.")) }}
       {% endif %}

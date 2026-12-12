@@ -12,7 +12,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
-from app.config import BACKUP_DIR, EXCEL_PATH, load_config
+from app.config import BACKUP_DIR, EN_LA_NUBE, EXCEL_PATH, load_config
 from app.db.plantilla_base import asegurar_libro
 from app.db.schema import HOJAS, columnas
 
@@ -365,3 +365,14 @@ def mapa_display(hoja: str) -> dict[str, str]:
         str(f.get(id_col, "")): str(f.get(display) or f.get(id_col) or "")
         for f in leer(hoja)
     }
+
+
+# En la nube (Supabase) las mismas funciones públicas se resuelven contra Postgres: el resto de la app no cambia.
+if EN_LA_NUBE:
+    from app.db import supabase_repo as _nube
+
+    for _nombre in (
+        "leer", "leer_por_id", "siguiente_id", "insertar", "actualizar", "actualizar_varios",
+        "eliminar", "actualizar_e_insertar", "importar_respaldo", "mapa_display", "crear_backup",
+    ):
+        globals()[_nombre] = getattr(_nube, _nombre)

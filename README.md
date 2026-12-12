@@ -21,10 +21,11 @@ No abra `basedatos.xlsx` en Excel mientras la app está en uso: el archivo queda
 | Camiones | Alta de la flota y asignación opcional de un chofer habitual. |
 | Seguros | Pólizas Auto / Carga / Riesgos Laborales, mensuales o trimestrales. La fecha límite de pago se sincroniza con la fecha fin; **Renovar** cierra el período y crea el siguiente. |
 | Estaciones y choferes | Catálogos operativos para la bitácora; se archivan sin perder el historial. |
+| Rutas | Códigos, precios y moneda de cada par salida → llegada. Vista previa del impacto antes de guardar o borrar, estado de cada ruta y viajes por ruta. |
 | Viajes | Registro por fecha con semana ISO automática, categoría, código de ruta, empresa de trabajo, tarifa/moneda, camión/chofer y exportación Excel/CSV. Incluye columnas configurables, control booleano de envío y generación agrupada del mensaje para la contadora. |
 | Gasolina | Facturas por tipo de combustible, vehículo y chofer; precio por litro automático, filtros por período, comparación mensual y gráficos con participación del gasto. |
 | Pregúntale a la IA | Asistente Gemini: analiza viajes, gasolina, seguros y flota, y ayuda con rutas, estaciones, camiones, choferes y viajes. Puede proponer cambios, pero nada se guarda sin su confirmación. |
-| Configuración | Nombre de la aplicación/empresa, moneda, rutas con código y tarifa vigente modificable, umbrales, cantidad de respaldos e importación segura. Los cambios de tarifa actualizan viajes pendientes; los enviados conservan su precio. |
+| Configuración | Nombre de la aplicación/empresa, moneda, umbrales, marcas, empresas de trabajo, Gemini, cantidad de respaldos e importación segura. |
 | Inventario | Reservado; no se construye ahora. |
 
 Los umbrales del semáforo están en `config.json`. Los días restantes **no** se guardan en Excel: se calculan al abrir.
@@ -35,12 +36,14 @@ Cada escritura hace una copia con fecha y hora en `data/backups/` y conserva las
 
 ## Rutas
 
-Una ruta es un **par ordenado** estación de salida → estación de llegada, con su código, precio vigente y moneda (CRC o USD). En **Configuración → Códigos de rutas**:
+Una ruta es un **par ordenado** estación de salida → estación de llegada, con su código, precio vigente y moneda (CRC o USD). En el menú **Rutas**:
 
 - Varias rutas pueden **llegar a la misma estación** (A → C y B → C) o **salir de la misma** (A → B y A → C). Lo único que no se repite es el mismo par exacto: si se guarda otra vez, se actualiza esa ruta (y los viajes pendientes que la usan).
 - **El sentido importa**: A → B y B → A son rutas distintas y se registran por separado.
-- Varias rutas pueden **compartir el mismo código**; el sistema lo permite, pero lo marca con la etiqueta «Código compartido» para revisarlo.
-- Al elegir salida y llegada, debajo aparece si la ruta es **nueva** o **ya existe** (con su código y precio), y qué otras rutas llegan a esa llegada, salen de esa salida o hacen el recorrido de regreso.
+- Varias rutas pueden **compartir el mismo código** (por ejemplo, una empresa con varias bodegas: Monte Bello 1 → APM y Monte Bello 2 → APM). Es parte de la lógica: el sistema lo permite y solo lo informa con la etiqueta «Comparte código».
+- Al elegir salida y llegada, debajo aparece si la ruta es **nueva** o **ya existe**, qué cambia y **a cuántos viajes pendientes afecta** el nuevo precio. Al borrar una ruta, la confirmación avisa cuántos viajes pendientes quedarían sin ruta.
+- Al **editar** una ruta las estaciones quedan fijas; para otro recorrido se crea una ruta nueva.
+- En **Viajes → Registrar viaje** la ruta se elige en un solo buscador (código o estación) con solo rutas listas para usar, y si falta una se crea ahí mismo sin salir del formulario.
 - La tabla permite **buscar** (por estación o código, sin importar tildes), **ordenar** por salida, llegada o código, y filtrar **solo códigos compartidos**. Si una ruta tiene un problema (estación archivada, precio faltante) se indica debajo de la llegada.
 
 ## Trabajo en dos computadoras (desarrollo y operación)
@@ -164,3 +167,38 @@ Si no hay pólizas en umbral, el script termina bien y no manda correo. Para for
 - Moneda: CRC. “Hacienda” = Ministerio de Hacienda de Costa Rica.
 - Facturación v1 solo exporta la bitácora; el esquema deja espacio para tarifas e `ID_Factura` más adelante.
 - Si ya tiene una bitácora digital en otro Excel, avise antes de cargar viajes a mano: se puede armar un importador puntual.
+
+
+## Publicar en la nube (Vercel + Supabase)
+
+La aplicación se usa **solo desde la web**: Vercel aloja la app y Supabase guarda los datos y los usuarios. El modo se elige con `BITACORA_ALMACENAMIENTO=supabase` (en Vercel se activa solo). El modo `excel` queda únicamente para las pruebas automáticas y para leer el respaldo viejo al migrarlo.
+
+### Cómo se protege
+- **Inicio de sesión obligatorio** (Supabase Auth, correo y contraseña). Las cuentas las crea un administrador; el registro público debe estar desactivado (Authentication → Sign In / Providers → «Allow new users to sign up» apagado).
+- **Perfiles**: tener cuenta no basta. Hace falta un perfil activo en la tabla `perfiles` con rol `admin` u `operadora`. Los administradores los gestionan en el menú **Usuarios**.
+- **La base de datos manda**: cada consulta viaja con el token de la persona y las políticas RLS de Postgres (`supabase/migrations`) deciden el acceso. Por eso el servidor **no usa la llave secreta (service_role)**: en Vercel solo van la URL y la llave pública.
+
+### 1. Supabase
+1. Aplique el esquema `supabase/migrations/20261212000000_esquema_inicial.sql` (ya está aplicado en el proyecto actual). Si cambia `app/db/schema.py`, regenérelo con `python scripts/generar_sql_supabase.py`.
+2. Cree las cuentas en **Authentication → Users → Add user** (marque «Auto Confirm User») y luego su perfil en **Usuarios** (o con SQL: `insert into public.perfiles (correo, nombre, rol) values ('correo@dominio.com', 'Nombre', 'admin');`, siempre con el correo en minúscula).
+3. (Más adelante) Copiar el respaldo de Excel: `python scripts/migrar_excel_a_supabase.py` simula; con `--aplicar` escribe, tras pedir correo y contraseña de un administrador. Se puede repetir sin duplicar.
+
+### 2. Vercel
+Importe el repositorio y defina estas **variables de entorno**:
+
+| Variable | Valor |
+| --- | --- |
+| `SUPABASE_URL` | `https://<proyecto>.supabase.co` |
+| `SUPABASE_ANON_KEY` | la llave pública («publishable») del proyecto |
+| `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_ENABLED` | opcional: asistente de IA |
+
+`vercel.json` y `api/index.py` dejan la app lista (una función con 60 s de límite). `/salud` responde sin tocar la base de datos.
+
+### Qué cambia respecto a la versión local
+- **Datos y configuración** (rutas, tarifas, marcas, empresas) viven en Postgres, no en `basedatos.xlsx` ni `config.json`.
+- **Respaldos**: los lleva Supabase; «Importar respaldo» no aparece. **Exportar** descarga el archivo.
+- **IA**: la clave de Gemini se define en Vercel; las propuestas pendientes se guardan en la base.
+- **Alertas de vencimiento por correo** (`scripts/revisar_vencimientos.py`) siguen leyendo el Excel local; para la nube conviene un Vercel Cron (pendiente).
+
+### Estilos y scripts
+`app/static/tailwind.css` es el CSS compilado; HTMX y las fuentes están en `app/static/vendor/`. Para cambiar estilos: `npm install` una vez y luego `npm run build:css`.

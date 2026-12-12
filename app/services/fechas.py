@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from calendar import monthrange
 from datetime import date, datetime
 from typing import Any
@@ -95,16 +96,23 @@ def formato_crc(valor: Any) -> str:
 
 
 def a_float(valor: Any, default: float = 0.0) -> float:
+    """Convierte texto o número a float. Devuelve `default` si no es un número finito (inf, nan, texto)."""
     if valor is None or valor == "":
         return default
     if isinstance(valor, (int, float)):
-        return float(valor)
-    texto = str(valor).strip().replace("₡", "").replace(" ", "")
+        numero = float(valor)
+        return numero if math.isfinite(numero) else default
+    texto = str(valor).strip().replace("₡", "").replace("$", "").replace(" ", "")
     if "," in texto and "." in texto:
-        texto = texto.replace(".", "").replace(",", ".")
+        # El último separador es el decimal: «1.500,50» y «1,500.50» valen 1500.5.
+        if texto.rfind(",") > texto.rfind("."):
+            texto = texto.replace(".", "").replace(",", ".")
+        else:
+            texto = texto.replace(",", "")
     elif "," in texto:
         texto = texto.replace(",", ".")
     try:
-        return float(texto)
+        numero = float(texto)
     except ValueError:
         return default
+    return numero if math.isfinite(numero) else default

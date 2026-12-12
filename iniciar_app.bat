@@ -23,12 +23,25 @@ if not exist ".venv\Scripts\python.exe" (
     )
     echo Instalando dependencias...
     ".venv\Scripts\python.exe" -m pip install --upgrade pip
-    ".venv\Scripts\python.exe" -m pip install -r requirements.txt
+    ".venv\Scripts\python.exe" -m pip install -r requirements-desktop.txt
     if errorlevel 1 (
         echo Fallo la instalacion de dependencias.
         pause
         exit /b 1
     )
+    echo ok> ".venv\.deps_v2"
+)
+
+rem Equipos con un entorno anterior: instala una sola vez las dependencias nuevas (requirements-desktop.txt).
+if not exist ".venv\.deps_v2" (
+    echo Actualizando dependencias...
+    ".venv\Scripts\python.exe" -m pip install -r requirements-desktop.txt
+    if errorlevel 1 (
+        echo Fallo la actualizacion de dependencias.
+        pause
+        exit /b 1
+    )
+    echo ok> ".venv\.deps_v2"
 )
 
 echo Abriendo BITACORA...

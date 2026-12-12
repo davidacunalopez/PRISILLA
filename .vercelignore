@@ -1,0 +1,14 @@
+tests/
+scripts/
+node_modules/
+data/
+config.json
+.env
+.claude/
+*.bat
+PLAN.md
+package.json
+package-lock.json
+tailwind.config.js
+app/static/src/
+supabase/

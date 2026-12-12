@@ -93,12 +93,12 @@ def preparar_datos(datos: dict, original: dict | None = None, ruta: dict | None 
     if datos.get("ID_Salida") and datos.get("ID_Llegada") and not datos.get("CodigoRuta"):
         errores.append(
             "La ruta seleccionada no tiene un código configurado. "
-            "Agréguelo en Configuración → Códigos de rutas."
+            "Agréguelo en menú Rutas."
         )
     elif datos.get("CodigoRuta") and not datos.get("Precio"):
         errores.append(
             "La ruta seleccionada no tiene un precio vigente configurado. "
-            "Agréguelo en Configuración → Códigos de rutas."
+            "Agréguelo en menú Rutas."
         )
     empresa_trabajo = str(datos.get("EmpresaTrabajo") or "").strip()
     datos["EmpresaTrabajo"] = empresa_trabajo

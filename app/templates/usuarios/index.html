@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import mostrar_errores, alert, card %}
+{% from "_icons.html" import icon %}
+{% block heading %}Usuarios{% endblock %}
+{% block subhead %}<p class="mt-1 text-sm text-soft">Quién puede entrar a la aplicación y con qué rol.</p>{% endblock %}
+{% block content %}
+{% if ok == "creado" %}{{ alert("success", message="Perfil creado. Ahora la persona ya puede entrar con su cuenta.") }}{% endif %}
+{% if ok == "actualizado" %}{{ alert("success", message="Perfil actualizado.") }}{% endif %}
+{{ mostrar_errores(errores) }}
+
+{% call card(title="Perfiles", subtitle="Administrador: ve y cambia todo, incluido esta pantalla. Operadora: usa la bitácora, rutas, gasolina, camiones, seguros y choferes.", cls="max-w-5xl") %}
+<div class="overflow-x-auto rounded-xl border border-line">
+  <table class="w-full min-w-[720px] text-left text-sm">
+    <thead class="bg-surface2"><tr class="text-xs uppercase tracking-wider text-soft"><th class="px-4 py-3">Correo</th><th class="px-4 py-3">Nombre</th><th class="px-4 py-3">Rol</th><th class="px-4 py-3">Activo</th><th class="px-4 py-3"></th></tr></thead>
+    <tbody>
+    {% for p in perfiles %}
+    <tr class="border-t border-line align-middle">
+      <td class="px-4 py-3 font-medium">{{ p.correo }}{% if p.correo == yo %} <span class="ml-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">usted</span>{% endif %}<input form="f-{{ loop.index }}" type="hidden" name="correo" value="{{ p.correo }}"></td>
+      <td class="px-4 py-3"><input form="f-{{ loop.index }}" name="nombre" value="{{ p.nombre }}" maxlength="80" required class="w-full min-w-[9rem] rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15"></td>
+      <td class="px-4 py-3"><select form="f-{{ loop.index }}" name="rol" class="rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">{% for clave, texto in roles.items() %}<option value="{{ clave }}" {% if p.rol == clave %}selected{% endif %}>{{ texto }}</option>{% endfor %}</select></td>
+      <td class="px-4 py-3"><input form="f-{{ loop.index }}" type="checkbox" name="activo" value="1" {% if p.activo %}checked{% endif %} class="h-4 w-4 accent-primary" aria-label="Activo"></td>
+      <td class="px-4 py-3 text-right"><button form="f-{{ loop.index }}" type="submit" class="rounded-xl border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink transition hover:bg-surface2">Guardar</button></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% for p in perfiles %}<form method="post" action="/usuarios/actualizar" hx-boost="false" id="f-{{ loop.index }}" class="hidden"></form>{% endfor %}
+{% endcall %}
+
+<div class="mt-6"></div>
+{% call card(title="Dar acceso a una persona nueva", subtitle="Son dos pasos: la cuenta se crea en Supabase y el perfil aquí.", cls="max-w-5xl") %}
+<ol class="mb-5 list-decimal space-y-1 pl-5 text-sm text-soft">
+  <li>En Supabase: <strong>Authentication → Users → Add user</strong>, con su correo y una contraseña (marque «Auto Confirm User»).</li>
+  <li>Aquí abajo: escriba <strong>el mismo correo</strong>, su nombre y el rol.</li>
+</ol>
+<form method="post" action="/usuarios" hx-boost="false" class="grid gap-4 sm:grid-cols-2 xl:grid-cols-12">
+  <label class="block xl:col-span-4"><span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Correo <span class="text-accent">*</span></span>
+    <input name="correo" type="email" required class="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink shadow-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15"></label>
+  <label class="block xl:col-span-4"><span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Nombre <span class="text-accent">*</span></span>
+    <input name="nombre" maxlength="80" required class="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink shadow-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15"></label>
+  <label class="block xl:col-span-2"><span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Rol</span>
+    <select name="rol" class="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink shadow-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15">{% for clave, texto in roles.items() %}<option value="{{ clave }}" {% if clave == 'operadora' %}selected{% endif %}>{{ texto }}</option>{% endfor %}</select></label>
+  <div class="flex items-end xl:col-span-2"><button type="submit" class="w-full rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-primary/30 transition hover:-translate-y-0.5">Crear perfil</button></div>
+</form>
+{% endcall %}
+{% endblock %}

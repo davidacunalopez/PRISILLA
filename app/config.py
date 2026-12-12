@@ -19,6 +19,12 @@ ENV_PATH = ROOT / ".env"
 
 load_dotenv(ENV_PATH)
 
+# Modo de almacenamiento: «excel» (equipo local, por defecto) o «supabase» (nube). En Vercel es siempre supabase.
+ALMACENAMIENTO = os.getenv("BITACORA_ALMACENAMIENTO", "supabase" if os.getenv("VERCEL") else "excel").strip().lower()
+EN_LA_NUBE = ALMACENAMIENTO == "supabase"
+if ALMACENAMIENTO not in {"excel", "supabase"}:
+    raise RuntimeError("BITACORA_ALMACENAMIENTO debe ser «excel» o «supabase».")
+
 DEFAULT_CONFIG = {
     "nombre_app": "BITACORA",
     "nombre_empresa": "Transportes",
@@ -32,7 +38,30 @@ DEFAULT_CONFIG = {
 }
 
 
+_CACHE_CONFIG: dict = {"valor": None, "hasta": 0.0}
+_TTL_CONFIG = 5.0  # segundos; en la nube evita una consulta a Supabase por cada plantilla renderizada
+
+
+def _config_nube() -> dict:
+    import time
+
+    from app.db import supabase_client as sb
+
+    ahora = time.monotonic()
+    if _CACHE_CONFIG["valor"] is not None and ahora < _CACHE_CONFIG["hasta"]:
+        return dict(_CACHE_CONFIG["valor"])
+    try:
+        filas = sb.rest("GET", "configuracion", params={"select": "valor", "clave": "eq.general", "limit": 1}) or []
+    except sb.SupabaseSinSesion:
+        return {}  # pantalla de acceso: todavía no hay sesión; se usan los valores por defecto y no se cachea
+    guardado = dict(filas[0]["valor"]) if filas and isinstance(filas[0].get("valor"), dict) else {}
+    _CACHE_CONFIG.update(valor=guardado, hasta=ahora + _TTL_CONFIG)
+    return dict(guardado)
+
+
 def load_config() -> dict:
+    if EN_LA_NUBE:
+        return {**DEFAULT_CONFIG, **_config_nube()}
     if not CONFIG_PATH.exists():
         return dict(DEFAULT_CONFIG)
     with CONFIG_PATH.open(encoding="utf-8") as fh:
@@ -43,6 +72,18 @@ def load_config() -> dict:
 def save_config(data: dict) -> None:
     current = load_config()
     current.update(data)
+    if EN_LA_NUBE:
+        from app.db import supabase_client as sb
+
+        sb.rest(
+            "POST",
+            "configuracion",
+            params={"on_conflict": "clave"},
+            json={"clave": "general", "valor": current},
+            prefer="resolution=merge-duplicates,return=minimal",
+        )
+        _CACHE_CONFIG.update(valor=None, hasta=0.0)
+        return
     temporal = CONFIG_PATH.with_name(f".{CONFIG_PATH.stem}_{uuid.uuid4().hex}.tmp.json")
     with temporal.open("w", encoding="utf-8") as fh:
         json.dump(current, fh, indent=2, ensure_ascii=False)
@@ -74,6 +115,11 @@ def gemini_settings() -> dict:
 
 def save_gemini_settings(*, api_key: str | None, model: str, enabled: bool) -> None:
     """Actualiza solo las variables de Gemini sin tocar las credenciales SMTP."""
+    if EN_LA_NUBE:
+        raise RuntimeError(
+            "En la nube la clave de Gemini se configura en las variables de entorno de Vercel "
+            "(GEMINI_API_KEY, GEMINI_MODEL, GEMINI_ENABLED)."
+        )
     valores = {
         "GEMINI_MODEL": model,
         "GEMINI_ENABLED": "1" if enabled else "0",

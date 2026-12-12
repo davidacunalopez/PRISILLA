@@ -94,7 +94,7 @@ class RutasTest(unittest.TestCase):
             {"rutas_configuradas": app_config.load_config()["rutas_configuradas"]
              + [{"salida": a, "llegada": c, "codigo": "88", "precio": "", "moneda": "CRC"}]}
         )
-        pagina = self.cliente.get("/configuracion").text
+        pagina = self.cliente.get("/rutas").text
         self.assertEqual(pagina.count('data-compartida="1"'), 2)
         self.assertEqual(pagina.count('data-compartida="0"'), 1)
         self.assertIn("Clic para ver todas las rutas con este código", pagina)
@@ -104,13 +104,13 @@ class RutasTest(unittest.TestCase):
 
     def test_configuracion_preselecciona_salida_y_llegada_del_enlace(self):
         a, b, archivada = self._estacion("Alfa"), self._estacion("Beta"), self._estacion("Vieja", "Inactivo")
-        pagina = self.cliente.get(f"/configuracion?ruta_salida={a}&ruta_llegada={b}").text
+        pagina = self.cliente.get(f"/rutas?ruta_salida={a}&ruta_llegada={b}").text
         self.assertIn(f'<option value="{a}" selected>', pagina)
         self.assertIn(f'<option value="{b}" selected>', pagina)
         # Una estación archivada o inventada no se preselecciona.
         for url in (
-            f"/configuracion?ruta_salida={a}&ruta_llegada={archivada}",
-            "/configuracion?ruta_salida=EMP-999&ruta_llegada=EMP-998",
+            f"/rutas?ruta_salida={a}&ruta_llegada={archivada}",
+            "/rutas?ruta_salida=EMP-999&ruta_llegada=EMP-998",
         ):
             self.assertNotIn(" selected>", self.cliente.get(url).text)
 
@@ -174,7 +174,7 @@ class RutasTest(unittest.TestCase):
         self.assertEqual(rutas["configuradas"][0]["codigo"], "10")
         self.assertTrue(rutas["consulta_detectada"]["primera_a_segunda"]["registrada"])
         self.assertTrue(any("A → B y B → A son rutas distintas" in r for r in rutas["como_funcionan"]))
-        self.assertTrue(any("Códigos de rutas" in p for p in rutas["donde_registrar"]))
+        self.assertTrue(any("menú Rutas" in p for p in rutas["donde_registrar"]))
         self.assertNotIn("8888-0000", str(contexto))
         self.assertIsNone(construir_contexto()["rutas"]["consulta_detectada"])
 
@@ -211,7 +211,7 @@ class RutasTest(unittest.TestCase):
             self._guardar_ruta(a, b, "10")
             existente = self.cliente.post("/ia/preguntar", data={"pregunta": "¿Tenemos la ruta de Alfa a Beta?"})
         self.assertIn("Registrar la ruta Alfa → Beta", nueva.text)
-        self.assertIn(f"/configuracion?ruta_salida={a}&amp;ruta_llegada={b}#rutas", nueva.text)
+        self.assertIn(f"/rutas?ruta_salida={a}&amp;ruta_llegada={b}", nueva.text)
         self.assertIn("Ver la ruta Alfa → Beta", existente.text)
         self.assertIn("nada se guarda sin su confirmación", existente.text)
 
@@ -219,7 +219,7 @@ class RutasTest(unittest.TestCase):
         self._estacion("Alfa")
         self._estacion("Vieja", "Inactivo")
         self.assertEqual(
-            [a["texto"] for a in acciones_para_pregunta("ruta de Alfa a Vieja")], ["Ir a Códigos de rutas"]
+            [a["texto"] for a in acciones_para_pregunta("ruta de Alfa a Vieja")], ["Ir a Rutas"]
         )
         self.assertEqual(acciones_para_pregunta("¿Cuánto gasolina gastamos?"), [])
 

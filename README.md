@@ -192,7 +192,7 @@ Importe el repositorio y defina estas **variables de entorno**:
 | `SUPABASE_ANON_KEY` | la llave pública («publishable») del proyecto |
 | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_ENABLED` | opcional: asistente de IA |
 
-`vercel.json` y `api/index.py` dejan la app lista (una función con 60 s de límite). `/salud` responde sin tocar la base de datos.
+Vercel detecta FastAPI por sí solo (`app/main.py` exporta `app`); no hace falta `vercel.json`. No agregue reescrituras hacia `api/index`: la app vería la ruta reescrita y no la que pidió el navegador. `/salud` responde sin tocar la base de datos.
 
 ### Qué cambia respecto a la versión local
 - **Datos y configuración** (rutas, tarifas, marcas, empresas) viven en Postgres, no en `basedatos.xlsx` ni `config.json`.

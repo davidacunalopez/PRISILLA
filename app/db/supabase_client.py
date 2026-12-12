@@ -26,6 +26,10 @@ class SupabaseError(Exception):
     """Error devuelto por Supabase o falta de configuración."""
 
 
+class SupabaseNoConfigurado(SupabaseError):
+    """Faltan variables de entorno (SUPABASE_URL o SUPABASE_ANON_KEY)."""
+
+
 class SupabaseSinSesion(SupabaseError):
     """No hay una sesión de usuario con la que consultar la base de datos."""
 
@@ -55,7 +59,7 @@ def usar_transporte(transporte) -> None:
 def url_base() -> str:
     url = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
     if not url:
-        raise SupabaseError("Falta la variable de entorno SUPABASE_URL.")
+        raise SupabaseNoConfigurado("Falta la variable de entorno SUPABASE_URL.")
     return url
 
 
@@ -66,7 +70,7 @@ def llave_servicio() -> str:
 def llave_anonima() -> str:
     llave = (os.getenv("SUPABASE_ANON_KEY") or os.getenv("SUPABASE_PUBLISHABLE_KEY") or "").strip()
     if not llave:
-        raise SupabaseError("Falta la variable de entorno SUPABASE_ANON_KEY (la llave pública del proyecto).")
+        raise SupabaseNoConfigurado("Falta la variable de entorno SUPABASE_ANON_KEY (la llave pública del proyecto).")
     return llave
 
 

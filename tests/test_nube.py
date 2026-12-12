@@ -210,6 +210,13 @@ class InicioDeSesionTest(NubeBase, LibroTemporal):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.headers["HX-Redirect"], "/login?siguiente=%2Fviajes")
 
+    def test_sin_variables_de_entorno_el_login_explica_que_falta_configurar(self):
+        with patch.dict(os.environ, {"SUPABASE_URL": "", "SUPABASE_ANON_KEY": "", "SUPABASE_PUBLISHABLE_KEY": ""}):
+            r = self.entrar()
+        self.assertEqual(r.status_code, 401)
+        self.assertIn("SUPABASE_URL y SUPABASE_ANON_KEY", r.text)
+        self.assertNotIn(auth.COOKIE_ACCESO, r.headers.get("set-cookie", ""))
+
     def test_credenciales_incorrectas_no_dan_sesion_ni_revelan_detalles(self):
         r = self.entrar(clave="mala")
         self.assertEqual(r.status_code, 401)

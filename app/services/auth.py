@@ -14,6 +14,7 @@ En el equipo local la autenticación está apagada, salvo que se defina BITACORA
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import threading
 import time
@@ -99,9 +100,23 @@ def iniciar_sesion(correo: str, clave: str) -> Sesion:
         raise ValueError("Escriba su correo y su contraseña.")
     try:
         r = sb.auth("POST", "token", params={"grant_type": "password"}, json={"email": correo, "password": clave})
+    except sb.SupabaseNoConfigurado as exc:
+        logging.getLogger("bitacora.auth").error("Supabase sin configurar: %s", exc)
+        raise ValueError(
+            "La aplicación no está configurada: faltan SUPABASE_URL y SUPABASE_ANON_KEY en las variables de entorno "
+            "de Vercel (Settings → Environment Variables). Después hay que volver a desplegar."
+        ) from exc
     except sb.SupabaseError as exc:
+        logging.getLogger("bitacora.auth").error("No se pudo contactar Supabase Auth: %s", exc)
         raise ValueError("No se pudo conectar con el servicio de acceso. Intente de nuevo.") from exc
     if r.status_code != 200:
+        try:
+            codigo = str(r.json().get("error_code") or "")
+        except ValueError:
+            codigo = ""
+        if r.status_code in (401, 403) and codigo in {"invalid_api_key", "no_api_key"}:
+            logging.getLogger("bitacora.auth").error("Supabase rechazó la llave pública (%s)", r.text[:200])
+            raise ValueError("La llave pública de Supabase configurada en Vercel no es válida (SUPABASE_ANON_KEY).")
         raise ValueError("Correo o contraseña incorrectos.")
     d = r.json()
     correo_real = str((d.get("user") or {}).get("email") or correo)

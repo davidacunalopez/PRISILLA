@@ -23,7 +23,8 @@
     })();
   </script>
   <title>{{ titulo }} · {{ general.nombre_app }}</title>
-  <link rel="icon" type="image/png" href="/static/logo.png?v={{ static_version }}">
+  <link rel="icon" type="image/svg+xml" href="/static/logo.svg?v={{ static_version }}">
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/logo.png?v={{ static_version }}">
   <link rel="stylesheet" href="/static/tailwind.css?v={{ static_version }}">
   <script src="/static/vendor/htmx.min.js?v={{ static_version }}" defer></script>
   <link rel="stylesheet" href="/static/app.css?v={{ static_version }}">
@@ -35,7 +36,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="h-6 w-6" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
     <a href="/" class="flex min-w-0 items-center gap-2">
-      <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white p-1"><img src="/static/logo.png?v={{ static_version }}" alt="" class="h-full w-full object-contain"></span>
+      <img src="/static/logo.svg?v={{ static_version }}" alt="" class="h-9 w-9 shrink-0 rounded-xl">
       <span class="truncate font-display text-base font-bold">{{ general.nombre_app }}</span>
     </a>
     <button type="button" onclick="alternarTema()" aria-label="Cambiar tema" class="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 active:bg-white/20">
@@ -47,9 +48,7 @@
     <aside id="menu" class="sidebar-scroll fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] -translate-x-full flex-col overflow-y-auto bg-gradient-to-b from-[#181a35] to-[#100f26] text-white transition-transform duration-200 data-[abierto=true]:translate-x-0 lg:sticky lg:top-0 lg:z-auto lg:h-screen lg:w-64 lg:max-w-none lg:shrink-0 lg:translate-x-0">
       <div class="px-6 pb-5 pt-7">
         <div class="flex items-center gap-3">
-          <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 ring-2 ring-white/15">
-            <img src="/static/logo.png?v={{ static_version }}" alt="{{ general.nombre_app }}" class="h-full w-full object-contain">
-          </span>
+          <img src="/static/logo.svg?v={{ static_version }}" alt="{{ general.nombre_app }}" class="h-12 w-12 shrink-0 rounded-xl shadow-md shadow-black/30">
           <div class="min-w-0">
             <h1 class="truncate font-display text-xl font-bold leading-tight text-white">{{ general.nombre_app }}</h1>
             <p class="truncate text-xs text-white/50">{{ general.nombre_empresa or "Transportes" }}</p>

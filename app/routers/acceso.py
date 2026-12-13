@@ -65,12 +65,14 @@ async def salir(request: Request):
 # ------------------------------------------------------------------ contraseña
 
 def _url_publica(request: Request) -> str:
-    """Dirección pública de la app: APP_URL, el dominio de producción de Vercel o la de la petición."""
+    """Dirección con la que la persona abrió la app (dominio propio o *.vercel.app), o APP_URL si está definida.
+
+    Supabase solo respeta `redirect_to` si está en su lista de URLs permitidas; cualquier otra se ignora, así que
+    usar el host de la petición no permite desviar el enlace a un sitio ajeno.
+    """
     configurada = os.getenv("APP_URL", "").strip()
     if configurada:
         return configurada.rstrip("/")
-    if os.getenv("VERCEL_PROJECT_PRODUCTION_URL"):
-        return f"https://{os.getenv('VERCEL_PROJECT_PRODUCTION_URL')}"
     esquema = request.headers.get("x-forwarded-proto") or request.url.scheme
     host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
     return f"{esquema}://{host}"

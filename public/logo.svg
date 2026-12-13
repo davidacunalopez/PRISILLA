@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs>
+  <linearGradient id="fondo" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#6366f1"/><stop offset="0.55" stop-color="#4338ca"/><stop offset="1" stop-color="#1e1b4b"/>
+  </linearGradient>
+  <radialGradient id="brillo" cx="0.28" cy="0.15" r="0.7">
+    <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+  </radialGradient>
+  <linearGradient id="cabina" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#fcd34d"/><stop offset="1" stop-color="#f59e0b"/>
+  </linearGradient>
+  <linearGradient id="caja" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e0e7ff"/>
+  </linearGradient>
+</defs>
+
+<rect width="512" height="512" rx="116" fill="url(#fondo)"/>
+<rect width="512" height="512" rx="116" fill="url(#brillo)"/>
+<g transform="translate(9.0 24.0) scale(1.0)">
+<!-- ruta punteada que une el marcador con el camión -->
+<path d="M232 128 C 300 84, 372 112, 384 196" fill="none" stroke="#a5b4fc" stroke-width="8" stroke-linecap="round" stroke-dasharray="2 18" opacity="0.95"/>
+<!-- marcador de destino -->
+<path d="M186 176 C 160 146, 146 126, 146 106 a40 40 0 1 1 80 0 c0 20 -14 40 -40 70 z" fill="url(#cabina)"/>
+<circle cx="186" cy="106" r="15" fill="#1e1b4b"/>
+<path d="M178 106 l6 6 l12 -13" fill="none" stroke="#fcd34d" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<!-- líneas de velocidad -->
+<g stroke="#c7d2fe" stroke-width="9" stroke-linecap="round" opacity="0.6">
+  <path d="M44 244 h34"/><path d="M30 278 h48"/><path d="M52 312 h26"/>
+</g>
+<!-- carrocería: caja -->
+<rect x="96" y="204" width="188" height="126" rx="16" fill="url(#caja)"/>
+<rect x="116" y="226" width="148" height="10" rx="5" fill="#a5b4fc" opacity="0.65"/>
+<rect x="116" y="248" width="104" height="10" rx="5" fill="#a5b4fc" opacity="0.45"/>
+<!-- cabina -->
+<path d="M292 236 h62 q16 0 26 13 l36 50 q8 11 8 24 v7 h-132 z" fill="url(#cabina)"/>
+<path d="M308 252 h42 q8 0 13 7 l22 31 h-77 z" fill="#1e1b4b" opacity="0.88"/>
+<path d="M312 258 h30 l-18 27 h-12 z" fill="#ffffff" opacity="0.18"/>
+<!-- chasis y faros -->
+<rect x="96" y="322" width="340" height="16" rx="8" fill="#c7d2fe"/>
+<rect x="420" y="296" width="14" height="14" rx="4" fill="#fffbeb"/>
+<!-- ruedas -->
+<g fill="#0f0e25" stroke="#ffffff" stroke-width="9">
+  <circle cx="148" cy="342" r="27"/><circle cx="226" cy="342" r="27"/><circle cx="376" cy="342" r="27"/>
+</g>
+<g fill="#fcd34d"><circle cx="148" cy="342" r="8"/><circle cx="226" cy="342" r="8"/><circle cx="376" cy="342" r="8"/></g>
+<!-- camino -->
+<path d="M48 398 H464" stroke="#a5b4fc" stroke-width="8" stroke-linecap="round" stroke-dasharray="34 24" opacity="0.85"/>
+
+</g>
+</svg>

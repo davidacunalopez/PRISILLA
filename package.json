@@ -1,16 +1,37 @@
 {
-  "name": "bitacora-frontend",
+  "name": "bitacora",
+  "version": "2.0.0",
   "private": true,
-  "description": "Solo para compilar el CSS de Tailwind y copiar HTMX/fuentes a app/static. No se necesita para ejecutar la app.",
+  "description": "BITACORA — bitácora de viajes, rutas, gasolina y seguros (Next.js + Supabase)",
   "scripts": {
-    "build:css": "tailwindcss -c tailwind.config.js -i app/static/src/tailwind.input.css -o app/static/tailwind.css --minify",
-    "watch:css": "tailwindcss -c tailwind.config.js -i app/static/src/tailwind.input.css -o app/static/tailwind.css --watch",
-    "vendor": "node scripts/copiar_vendor.mjs"
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@google/genai": "^3.9.0",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0",
+    "exceljs": "^4.4.0",
+    "next": "^16.5.1",
+    "nodemailer": "^10.6.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@fontsource-variable/inter": "^5.1.0",
-    "@fontsource-variable/sora": "^5.1.0",
-    "htmx.org": "2.0.4",
-    "tailwindcss": "^3.4.17"
-  }
+    "@types/node": "^24.0.0",
+    "@types/nodemailer": "^8.0.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.5.0",
+    "tailwindcss": "^3.4.19",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  },
+  "engines": { "node": ">=22" }
 }

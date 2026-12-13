@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Icono } from "@/components/icono";
-import { Alerta, BOTON_PRIMARIO, BOTON_SECUNDARIO, Stat, Vacio, cn } from "@/components/ui";
+import { BOTON_PRIMARIO, BOTON_SECUNDARIO, Stat, Vacio, cn } from "@/components/ui";
 import { renovarSeguro } from "@/lib/acciones/catalogos";
 import { camiones, estaciones, gastos, leerConfig, seguros, viajes } from "@/lib/db/repo";
 import { hoyIso, mostrarFecha, semanaIso } from "@/lib/logica/fechas";

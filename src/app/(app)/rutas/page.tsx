@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Alerta, EncabezadoPagina, Stat } from "@/components/ui";
 import { estaciones, leerConfig, viajes } from "@/lib/db/repo";
 import { analizarRutas, conteoViajesPorRuta } from "@/lib/logica/rutas";
-import { pluralizar } from "@/lib/logica/formato";
 import { GestorRutas } from "./gestor-rutas";
 
 export const metadata: Metadata = { title: "Rutas" };
@@ -21,7 +20,7 @@ export default async function PaginaRutas({ searchParams }: { searchParams: Prom
   return (
     <>
       <EncabezadoPagina titulo="Rutas" subtitulo="Cada ruta es un par salida → llegada con su código, precio vigente y moneda. Los viajes toman el precio de aquí." />
-      {q.guardada && <Alerta variante="success" titulo="Ruta guardada" mensaje={n ? `Se actualizaron ${pluralizar(n, "viaje pendiente", "viajes pendientes")} con el nuevo código y precio. Los viajes ya enviados conservan su precio.` : "No había viajes pendientes que actualizar."} />}
+      {q.guardada && <Alerta variante="success" titulo="Ruta guardada" mensaje={n ? `${n === 1 ? "Se actualizó 1 viaje pendiente" : `Se actualizaron ${n} viajes pendientes`} con el nuevo código y precio. Los viajes ya enviados conservan su precio.` : "No había viajes pendientes que actualizar."} />}
       {q.eliminada && <Alerta variante="success" mensaje="Ruta eliminada. Los viajes históricos conservan su código y precio." />}
       {compartido.length > 1 && <Alerta variante="info" titulo="Código compartido" mensaje={`El código ${compartido[0].codigo} lo usan ${compartido.length} rutas: ${compartido.map((r) => r.etiqueta).join(", ")}. Es normal cuando una empresa tiene varias bodegas con el mismo código.`} />}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

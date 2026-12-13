@@ -18,9 +18,10 @@ export default async function PaginaCamiones({ searchParams }: { searchParams: P
       <EncabezadoPagina titulo="Camiones" subtitulo="La flota y su chofer habitual." acciones={<Link href="/camiones/nuevo" className={BOTON_PRIMARIO}><Icono nombre="plus" className="h-4 w-4" /> Nuevo camión</Link>} />
       <MensajeOk ok={ok} error={error} />
       {filas.length ? (
-        <TablaCatalogo tabla="camiones" base="/camiones" filas={filas} id={(c) => c.id_camion} columnas={[
+        <TablaCatalogo etiqueta="camiones" tabla="camiones" base="/camiones" filas={filas} id={(c) => c.id_camion} columnas={[
           { titulo: "Placa", celda: (c) => c.placa, clase: "font-semibold" }, { titulo: "Marca / modelo", celda: (c) => [c.marca, c.modelo].filter(Boolean).join(" ") },
-          { titulo: "Año", celda: (c) => c.anio ?? "—" }, { titulo: "Chofer habitual", celda: (c) => nombres.get(c.id_choferpredeterminado) ?? "—" },
+          { titulo: "Año", celda: (c) => c.anio ?? "—", valor: (c) => c.anio }, { titulo: "Chofer habitual", celda: (c) => nombres.get(c.id_choferpredeterminado) ?? "—" },
+          { titulo: "Capacidad", celda: (c) => c.capacidad || "—", oculta: true }, { titulo: "Notas", celda: (c) => c.notas || "—", oculta: true },
         ]} />
       ) : <Vacio texto="Todavía no hay camiones registrados." href="/camiones/nuevo" etiqueta="Registrar camión" icono="truck" />}
     </>

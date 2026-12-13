@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useTransition, useState } from "react";
+import { useTransition, useState } from "react";
+import { useAccionConservando } from "@/components/usar-accion";
 import { Alerta, BOTON_PRIMARIO, BOTON_SECUNDARIO, CLASE_CAMPO, ETIQUETA, Errores, Insignia, Tarjeta } from "@/components/ui";
 import { Icono } from "@/components/icono";
 import { enviarCorreoDePrueba, guardarConfiguracion } from "@/lib/acciones/configuracion";
@@ -10,7 +11,7 @@ import type { Estado } from "@/lib/acciones/util";
 interface Props { config: Config; estadoCorreo: { smtpListo: boolean; remitente: string; cronListo: boolean }; esAdmin: boolean }
 
 export function FormularioConfiguracion({ config, estadoCorreo, esAdmin }: Props) {
-  const [estado, ejecutar, pendiente] = useActionState(guardarConfiguracion as (p: Estado, f: FormData) => Promise<Estado>, { errores: [] });
+  const { estado, ejecutar, pendiente, formulario } = useAccionConservando(guardarConfiguracion as (p: Estado, f: FormData) => Promise<Estado>);
   const [prueba, setPrueba] = useState<Estado | null>(null);
   const [probando, empezar] = useTransition();
   const campo = (n: string, etiqueta: string, v: string | number, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
@@ -19,7 +20,7 @@ export function FormularioConfiguracion({ config, estadoCorreo, esAdmin }: Props
   return (
     <>
       <Tarjeta className="max-w-3xl">
-        <form action={ejecutar}>
+        <form ref={formulario} action={ejecutar}>
           <Errores errores={estado.errores} />
           <div className="grid gap-4 sm:grid-cols-2">
             {campo("nombre_app", "Nombre de la aplicación *", config.nombre_app, { required: true })}

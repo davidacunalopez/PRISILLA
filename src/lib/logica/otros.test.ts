@@ -42,8 +42,8 @@ describe("validaciones de catálogos", () => {
     const base = { placa: "ABC123", marca: "Hino", estado: "Activo", anio: "2020", chofer: "" };
     expect(validarCamion(base, [{ id: "X", valor: "abc123" }], "", 2026, new Set())).toContain("Ya existe un camión con esa placa.");
     expect(validarCamion(base, [{ id: "X", valor: "abc123" }], "X", 2026, new Set())).toEqual([]); // editando el mismo
-    expect(validarCamion({ ...base, anio: "1850" }, [], "", 2026, new Set()).join()).toContain("año válido");
-    expect(validarCamion({ ...base, chofer: "H9" }, [], "", 2026, new Set()).join()).toContain("ID_ChoferPredeterminado");
+    expect(validarCamion({ ...base, anio: "1850" }, [], "", 2026, new Set()).join()).toContain("1900");
+    expect(validarCamion({ ...base, chofer: "H9" }, [], "", 2026, new Set()).join()).toContain("chofer habitual");
   });
   it("marca: usa la ya registrada sin importar mayúsculas", () => {
     expect(normalizarMarca(" hino ", { marcas_camiones: ["Hino"] }, [])).toEqual({ marca: "Hino", esNueva: false, errores: [] });

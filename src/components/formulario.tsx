@@ -1,9 +1,10 @@
 "use client";
 
-import { useActionState, useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import { Alerta, BOTON_PRIMARIO, Errores, cn } from "./ui";
 import type { Estado } from "@/lib/acciones/util";
+import { useAccionConservando } from "./usar-accion";
 
 type Accion = (previo: Estado, datos: FormData) => Promise<Estado>;
 
@@ -15,24 +16,7 @@ export function BotonEnviar({ children, className, pendiente: texto = "Guardando
 
 /** Formulario con Server Action: muestra los errores devueltos. Los hijos pueden ser nodos o una función (solo desde componentes cliente). */
 export function Formulario({ accion, children, className, id }: { accion: Accion; children: ReactNode | ((pendiente: boolean) => ReactNode); className?: string; id?: string }) {
-  const enviado = useRef<FormData | null>(null);
-  const formulario = useRef<HTMLFormElement>(null);
-  const [estado, ejecutar, pendiente] = useActionState(async (previo: Estado, datos: FormData) => { enviado.current = datos; return accion(previo, datos); }, { errores: [] } as Estado);
-
-  // React 19 vacía los campos sin control al terminar la acción. Si hubo errores se devuelve lo escrito
-  // (salvo contraseñas) para que nadie tenga que volver a teclear el formulario completo.
-  useEffect(() => {
-    const datos = enviado.current, f = formulario.current;
-    if (!datos || !f || !estado.errores.length) return;
-    for (const el of Array.from(f.elements)) {
-      if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) || !el.name || el.name.startsWith("$")) continue;
-      if (el instanceof HTMLInputElement && (el.type === "password" || el.type === "hidden" || el.type === "file")) continue;
-      if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) { el.checked = datos.getAll(el.name).map(String).includes(el.value); continue; }
-      const v = datos.get(el.name);
-      if (typeof v === "string") el.value = v;
-    }
-  }, [estado]);
-
+  const { estado, ejecutar, pendiente, formulario } = useAccionConservando(accion);
   return (
     <form ref={formulario} action={ejecutar} className={className} id={id}>
       <Errores errores={estado.errores} />

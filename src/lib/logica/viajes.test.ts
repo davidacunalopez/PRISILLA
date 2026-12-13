@@ -32,9 +32,9 @@ describe("validarViaje", () => {
   it("acepta un viaje completo y detecta referencias inexistentes", () => {
     const ok = prepararViaje(datos(), rutas).viaje;
     expect(validarViaje(ok, ex)).toEqual([]);
-    expect(validarViaje({ ...ok, id_camion: "ZZ" }, ex).join(" ")).toContain("ID_Camion");
-    expect(validarViaje({ ...ok, fecha: "31/02/2026" }, ex).join(" ")).toContain("fecha válida");
-    expect(validarViaje({ ...ok, categoria: "Otra" }, ex).join(" ")).toContain("Categoria");
+    expect(validarViaje({ ...ok, id_camion: "ZZ" }, ex).join(" ")).toContain("camión");
+    expect(validarViaje({ ...ok, fecha: "31/02/2026" }, ex).join(" ")).toContain("fecha del viaje no es válida");
+    expect(validarViaje({ ...ok, categoria: "Otra" }, ex).join(" ")).toContain("categoría");
   });
 });
 

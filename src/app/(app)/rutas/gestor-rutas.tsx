@@ -1,9 +1,10 @@
 "use client";
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { TablaDatos, type ColumnaTabla, type FilaTabla } from "@/components/tabla-datos";
 import { Errores, BOTON_PRIMARIO, CLASE_CAMPO, CLASE_SELECT, ETIQUETA, Insignia, Tarjeta } from "@/components/ui";
 import { guardarRuta, eliminarRuta, vistaPrevia } from "@/lib/acciones/rutas";
-import { normalizar, pluralizar } from "@/lib/logica/formato";
+import { pluralizar } from "@/lib/logica/formato";
 import type { RutaAnalizada, VistaPrevia } from "@/lib/logica/rutas";
 import type { Estado } from "@/lib/acciones/util";
 
@@ -102,21 +103,38 @@ export function GestorRutas({ estaciones, rutas, prefill }: { estaciones: Est[];
   );
 }
 
+const COLUMNAS_RUTAS: ColumnaTabla[] = [
+  { clave: "estado", titulo: "Estado", sinSalto: true }, { clave: "salida", titulo: "Salida", fija: true }, { clave: "llegada", titulo: "Llegada" },
+  { clave: "codigo", titulo: "Código" }, { clave: "precio", titulo: "Precio vigente", sinSalto: true }, { clave: "viajes", titulo: "Viajes", sinSalto: true },
+];
+
 function TablaRutas({ rutas, onEditar }: { rutas: RutaAnalizada[]; onEditar: (r: RutaAnalizada) => void }) {
   const [buscar, setBuscar] = useState("");
-  const [orden, setOrden] = useState<"salida" | "llegada" | "codigo">("salida");
   const [soloCompartidas, setSoloCompartidas] = useState(false);
   const [soloProblemas, setSoloProblemas] = useState(false);
   const compartidas = rutas.filter((r) => r.comparte_con.length).length;
   const conProblemas = rutas.filter((r) => r.estado !== "ok").length;
 
-  const visibles = useMemo(() => {
-    const t = normalizar(buscar).trim();
-    const claves = { salida: ["salida", "llegada", "codigo"], llegada: ["llegada", "salida", "codigo"], codigo: ["codigo", "salida", "llegada"] }[orden] as ("salida" | "llegada" | "codigo")[];
-    return rutas
-      .filter((r) => normalizar(`${r.salida} ${r.llegada} ${r.codigo}`).includes(t) && (!soloCompartidas || r.comparte_con.length > 0) && (!soloProblemas || r.estado !== "ok"))
-      .sort((a, b) => { for (const k of claves) { const c = a[k].localeCompare(b[k], "es", { numeric: true, sensitivity: "base" }); if (c) return c; } return 0; });
-  }, [rutas, buscar, orden, soloCompartidas, soloProblemas]);
+  const filas: FilaTabla[] = useMemo(() => rutas
+    .filter((r) => (!soloCompartidas || r.comparte_con.length > 0) && (!soloProblemas || r.estado !== "ok"))
+    .map((r) => ({
+      id: `${r.salida_id}|${r.llegada_id}`,
+      valores: { estado: r.estado_texto, salida: r.salida, llegada: r.llegada, codigo: r.codigo, precio: typeof r.precio === "number" ? r.precio : null, viajes: r.viajes_total },
+      celdas: {
+        estado: <Insignia tono={r.estado === "ok" ? "verde" : r.estado === "falta" || r.estado === "archivada" ? "rojo" : "amarillo"}>{r.estado_texto}</Insignia>,
+        salida: r.salida,
+        llegada: <>{r.llegada}{r.problemas.map((p) => <span key={p} className="mt-0.5 block text-xs font-medium text-red-600 dark:text-red-400">{p}</span>)}</>,
+        codigo: <span className="font-medium">{r.codigo || "—"}{r.comparte_con.length > 0 && <button type="button" title={`También lo usa: ${r.comparte_con.join(", ")}. Clic para ver todas las rutas con este código.`} onClick={() => { setBuscar(r.codigo); setSoloCompartidas(false); setSoloProblemas(false); }} className="badge-gris ml-1.5 inline-flex rounded-full px-2 py-0.5 text-xs font-medium hover:underline">Comparte código</button>}</span>,
+        precio: <span className="font-medium">{r.precio_txt}{r.precio !== "" && r.precio !== null && <span className="text-xs text-soft"> {r.moneda}</span>}</span>,
+        viajes: r.viajes_total ? <><a href={`/viajes?salida=${r.salida_id}&llegada=${r.llegada_id}`} className="text-primary hover:underline">{r.viajes_total}</a>{r.viajes_pendientes > 0 && <span className="text-xs text-soft"> · {r.viajes_pendientes} pend.</span>}</> : <span className="text-soft">0</span>,
+      },
+      acciones: (
+        <>
+          <button type="button" onClick={() => onEditar(r)} className="text-primary hover:underline">Editar</button>
+          <form action={eliminarRuta} onSubmit={(e) => confirmar(r, e)} className="inline"><input type="hidden" name="salida" value={r.salida_id} /><input type="hidden" name="llegada" value={r.llegada_id} /><button type="submit" className="text-red-600 hover:underline">Eliminar</button></form>
+        </>
+      ),
+    })), [rutas, soloCompartidas, soloProblemas, onEditar]);
 
   function confirmar(r: RutaAnalizada, ev: React.FormEvent) {
     let msg = "¿Eliminar esta ruta? Los viajes históricos conservan su código y precio.";
@@ -125,38 +143,16 @@ function TablaRutas({ rutas, onEditar }: { rutas: RutaAnalizada[]; onEditar: (r:
     if (!confirm(msg)) ev.preventDefault();
   }
 
+  const barra = (
+    <>
+      {conProblemas > 0 && <label className="flex items-center gap-2 text-sm text-soft"><input type="checkbox" checked={soloProblemas} onChange={(e) => setSoloProblemas(e.target.checked)} className="h-4 w-4 accent-primary" /> Solo con problemas ({conProblemas})</label>}
+      {compartidas > 0 && <label className="flex items-center gap-2 text-sm text-soft"><input type="checkbox" checked={soloCompartidas} onChange={(e) => setSoloCompartidas(e.target.checked)} className="h-4 w-4 accent-primary" /> Solo códigos compartidos ({compartidas})</label>}
+    </>
+  );
+
   return (
-    <Tarjeta titulo="Rutas registradas" subtitulo="Busque por estación o código. Ordene por salida, llegada o código." className="max-w-6xl">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <input type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar por estación o código…" aria-label="Buscar ruta" className={CLASE_CAMPO + " min-w-[14rem] flex-1"} />
-        <label className="flex items-center gap-2 text-sm text-soft">Ordenar por
-          <select value={orden} onChange={(e) => setOrden(e.target.value as typeof orden)} className={CLASE_CAMPO + " w-auto"}><option value="salida">Salida</option><option value="llegada">Llegada</option><option value="codigo">Código</option></select></label>
-        {conProblemas > 0 && <label className="flex items-center gap-2 text-sm text-soft"><input type="checkbox" checked={soloProblemas} onChange={(e) => setSoloProblemas(e.target.checked)} className="h-4 w-4 accent-primary" /> Solo con problemas ({conProblemas})</label>}
-        {compartidas > 0 && <label className="flex items-center gap-2 text-sm text-soft"><input type="checkbox" checked={soloCompartidas} onChange={(e) => setSoloCompartidas(e.target.checked)} className="h-4 w-4 accent-primary" /> Solo códigos compartidos ({compartidas})</label>}
-        <span className="text-sm text-soft" aria-live="polite">{visibles.length === rutas.length ? pluralizar(rutas.length, "ruta", "rutas") : `${visibles.length} de ${rutas.length} rutas`}</span>
-      </div>
-      <div className="mt-3 overflow-x-auto rounded-xl border border-line">
-        <table className="w-full min-w-[760px] text-left text-sm">
-          <thead className="bg-surface2"><tr className="text-xs uppercase tracking-wider text-soft"><th className="px-4 py-3">Estado</th><th className="px-4 py-3">Salida</th><th className="px-4 py-3">Llegada</th><th className="px-4 py-3">Código</th><th className="px-4 py-3">Precio vigente</th><th className="px-4 py-3">Viajes</th><th className="px-4 py-3" /></tr></thead>
-          <tbody>
-            {visibles.map((r) => (
-              <tr key={`${r.salida_id}|${r.llegada_id}`} className="border-t border-line align-top">
-                <td className="whitespace-nowrap px-4 py-3"><Insignia tono={r.estado === "ok" ? "verde" : r.estado === "falta" || r.estado === "archivada" ? "rojo" : "amarillo"}>{r.estado_texto}</Insignia></td>
-                <td className="px-4 py-3">{r.salida}</td>
-                <td className="px-4 py-3">{r.llegada}{r.problemas.map((p) => <span key={p} className="mt-0.5 block text-xs font-medium text-red-600 dark:text-red-400">{p}</span>)}</td>
-                <td className="px-4 py-3 font-medium">{r.codigo || "—"}{r.comparte_con.length > 0 && <button type="button" title={`También lo usa: ${r.comparte_con.join(", ")}. Clic para ver todas las rutas con este código.`} onClick={() => { setBuscar(r.codigo); setSoloCompartidas(false); setSoloProblemas(false); }} className="badge-gris ml-1.5 inline-flex rounded-full px-2 py-0.5 text-xs font-medium hover:underline">Comparte código</button>}</td>
-                <td className="whitespace-nowrap px-4 py-3 font-medium">{r.precio_txt}{r.precio !== "" && r.precio !== null && <span className="text-xs text-soft"> {r.moneda}</span>}</td>
-                <td className="whitespace-nowrap px-4 py-3">{r.viajes_total ? <><a href={`/viajes?salida=${r.salida_id}&llegada=${r.llegada_id}`} className="text-primary hover:underline">{r.viajes_total}</a>{r.viajes_pendientes > 0 && <span className="text-xs text-soft"> · {r.viajes_pendientes} pend.</span>}</> : <span className="text-soft">0</span>}</td>
-                <td className="whitespace-nowrap px-4 py-3 text-right">
-                  <button type="button" onClick={() => onEditar(r)} className="mr-3 text-primary hover:underline">Editar</button>
-                  <form action={eliminarRuta} onSubmit={(e) => confirmar(r, e)} className="inline"><input type="hidden" name="salida" value={r.salida_id} /><input type="hidden" name="llegada" value={r.llegada_id} /><button type="submit" className="text-red-600 hover:underline">Eliminar</button></form>
-                </td>
-              </tr>
-            ))}
-            {visibles.length === 0 && <tr><td colSpan={7} className="px-4 py-6 text-center text-soft">Ninguna ruta coincide con la búsqueda.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+    <Tarjeta titulo="Rutas registradas" subtitulo="Busque por estación o código; pulse el título de una columna para ordenar." className="max-w-6xl">
+      <TablaDatos id="rutas" etiqueta="rutas" columnas={COLUMNAS_RUTAS} filas={filas} barra={barra} buscar={buscar} onBuscar={setBuscar} ordenInicial={{ clave: "salida" }} vacio="No hay rutas registradas." />
     </Tarjeta>
   );
 }

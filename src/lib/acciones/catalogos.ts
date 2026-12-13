@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { actualizar, camiones as leerCamiones, choferes as leerChoferes, eliminar, estaciones as leerEstaciones, gastos as leerGastos, guardarConfig, insertar, leerConfig, leerPorId, seguros as leerSeguros } from "@/lib/db/repo";
-import type { Camion, Seguro } from "@/lib/db/tipos";
+import type { Camion, Gasto, Seguro } from "@/lib/db/tipos";
 import { hoyIso, aIso, diferenciaDias, sumarDias, sumarMeses } from "@/lib/logica/fechas";
 import { aNumero } from "@/lib/logica/formato";
 import { normalizarMarca, validarCamion, validarChofer, validarEstacion, validarGasto, validarSeguro } from "@/lib/logica/catalogos";
@@ -124,10 +124,19 @@ export async function guardarGasto(_p: Estado, f: FormData): Promise<Estado> {
   const id = texto(f, "id");
   const [cams, chofs, gs] = await Promise.all([leerCamiones(), leerChoferes(), leerGastos()]);
   const d = { fecha: texto(f, "fecha"), tipo: texto(f, "tipocombustible") || "Diesel", litros: texto(f, "cantidadcomprada"), total: texto(f, "montototal"), id_camion: texto(f, "id_camion"), boleta: texto(f, "numeroboleta"), id_chofer: texto(f, "id_chofer") };
-  const errores = validarGasto(d, gs.map((g) => ({ id: g.id_registro, valor: g.numeroboleta })), id, new Set(cams.map((c) => c.id_camion)), new Set(chofs.map((c) => c.id_chofer)));
+  // Facturas antiguas sin chofer se pueden seguir editando sin tener que inventar uno.
+  const sinChoferAntes = !!id && gs.some((g) => g.id_registro === id && !g.id_chofer);
+  const errores = validarGasto(d, gs.map((g) => ({ id: g.id_registro, valor: g.numeroboleta })), id, new Set(cams.map((c) => c.id_camion)), new Set(chofs.map((c) => c.id_chofer)), sinChoferAntes);
   if (errores.length) return { errores };
   const campos = { fecha: aIso(d.fecha), tipocombustible: d.tipo, ...completarGasto(d.litros, d.total), id_camion: d.id_camion, numeroboleta: d.boleta, id_chofer: d.id_chofer, moneda: "CRC" };
-  return terminar("gasolina", id ? await actualizar("gasolina", id, campos) : await insertar("gasolina", campos), id ? "actualizado" : "creado");
+  if (!id) {
+    const r = await insertar<Gasto>("gasolina", campos);
+    if (r.error || !r.fila) return { errores: [r.error?.mensaje ?? "No se pudo guardar la factura."] };
+    revalidatePath("/gasolina");
+    if (texto(f, "accion_guardar") === "otro") redirect(`/gasolina/nuevo?repetir=${r.fila.id_registro}&ok=creado_otro`);
+    redirect("/gasolina?ok=creado");
+  }
+  return terminar("gasolina", await actualizar("gasolina", id, campos), "actualizado");
 }
 
 export async function eliminarGasto(f: FormData) {

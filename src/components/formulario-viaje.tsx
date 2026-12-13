@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useAccionConservando } from "./usar-accion";
 import { Combobox, type ItemCombo } from "./combobox";
 import { Icono } from "./icono";
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO, CLASE_CAMPO, CLASE_SELECT, ETIQUETA, Errores, cn } from "./ui";
@@ -28,7 +29,7 @@ export function FormularioViaje({ inicial, rutasIniciales, estaciones, camiones,
   camiones: { id: string; placa: string; chofer: string; archivado: boolean }[]; choferes: { id: string; nombre: string; archivado: boolean }[];
   empresas: string[]; categorias: string[]; enviado: boolean; repitiendo: boolean;
 }) {
-  const [estado, ejecutar, pendiente] = useActionState(guardarViaje as (p: Estado, f: FormData) => Promise<Estado>, { errores: [] });
+  const { estado, ejecutar, pendiente, formulario } = useAccionConservando(guardarViaje as (p: Estado, f: FormData) => Promise<Estado>);
   const [rutas, setRutas] = useState(rutasIniciales);
   const [ruta, setRuta] = useState(inicial.id_salida && inicial.id_llegada ? `${inicial.id_salida}|${inicial.id_llegada}` : "");
   const [fecha, setFecha] = useState(inicial.fecha);
@@ -63,7 +64,7 @@ export function FormularioViaje({ inicial, rutasIniciales, estaciones, camiones,
   }
 
   return (
-    <form action={ejecutar} onSubmit={(e) => { if (!enviado && !ruta) { e.preventDefault(); setAviso("Elija una ruta de la lista antes de guardar."); } }} className="rounded-2xl border border-line bg-surface p-5 card-shadow sm:p-6">
+    <form ref={formulario} action={ejecutar} onSubmit={(e) => { if (!enviado && !ruta) { e.preventDefault(); setAviso("Elija una ruta de la lista antes de guardar."); } }} className="rounded-2xl border border-line bg-surface p-5 card-shadow sm:p-6">
       <Errores errores={estado.errores} />
       {repitiendo && <p className="mb-4 flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-sm text-ink"><Icono nombre="refresh" className="h-4 w-4 shrink-0 text-primary" /> Se conservaron del viaje anterior los campos resaltados (fecha, ruta, empresa, categoría, camión y chofer). Solo complete contenedor, chasis y guía.</p>}
       {enviado && <p className="mb-4 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 dark:border-amber-900/40 dark:bg-surface2 dark:text-amber-200"><Icono nombre="lock" className="h-4 w-4 shrink-0" /> Este viaje ya fue enviado a la contadora: su ruta y precio quedan congelados. Para cambiarlos, desmarque «Enviada» en la bitácora.</p>}

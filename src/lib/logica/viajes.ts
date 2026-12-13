@@ -66,16 +66,16 @@ export interface Existentes { estaciones: Set<string>; camiones: Set<string>; ch
 /** Reglas de formulario del viaje: obligatorios, valores permitidos y que lo elegido exista. */
 export function validarViaje(v: ViajeCompleto, existentes: Existentes): string[] {
   const e: string[] = [];
-  if (!v.fecha) e.push("El campo Fecha es obligatorio.");
-  else if (!aIso(v.fecha)) e.push("Fecha no contiene una fecha válida.");
+  if (!v.fecha) e.push("Escriba la fecha del viaje.");
+  else if (!aIso(v.fecha)) e.push("La fecha del viaje no es válida.");
   if (!v.id_salida || !v.id_llegada) e.push("Elija una ruta de la lista.");
-  if (!v.id_camion) e.push("El campo Camión es obligatorio.");
-  if (!v.id_chofer) e.push("El campo Chofer es obligatorio.");
-  if (!(CATEGORIAS as readonly string[]).includes(v.categoria)) e.push("Categoria no es un valor válido.");
-  if (v.id_salida && !existentes.estaciones.has(v.id_salida)) e.push("ID_Salida no corresponde a un registro existente.");
-  if (v.id_llegada && !existentes.estaciones.has(v.id_llegada)) e.push("ID_Llegada no corresponde a un registro existente.");
-  if (v.id_camion && !existentes.camiones.has(v.id_camion)) e.push("ID_Camion no corresponde a un registro existente.");
-  if (v.id_chofer && !existentes.choferes.has(v.id_chofer)) e.push("ID_Chofer no corresponde a un registro existente.");
+  if (!v.id_camion) e.push("Elija el camión.");
+  if (!v.id_chofer) e.push("Elija el chofer.");
+  if (!(CATEGORIAS as readonly string[]).includes(v.categoria)) e.push("Elija una categoría de la lista.");
+  if (v.id_salida && !existentes.estaciones.has(v.id_salida)) e.push("La estación de salida elegida ya no existe.");
+  if (v.id_llegada && !existentes.estaciones.has(v.id_llegada)) e.push("La estación de llegada elegida ya no existe.");
+  if (v.id_camion && !existentes.camiones.has(v.id_camion)) e.push("El camión elegido ya no existe. Elija otro.");
+  if (v.id_chofer && !existentes.choferes.has(v.id_chofer)) e.push("El chofer elegido ya no existe. Elija otro.");
   return e;
 }
 

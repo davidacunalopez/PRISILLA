@@ -3,14 +3,20 @@ import Link from "next/link";
 import { BotonConfirmar } from "@/components/boton-confirmar";
 import { Icono } from "@/components/icono";
 import { MensajeOk } from "@/components/mensaje-ok";
+import { TablaDatos, type ColumnaTabla } from "@/components/tabla-datos";
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO, CLASE_CAMPO, EncabezadoPagina, ETIQUETA, Stat, Tarjeta, Vacio } from "@/components/ui";
 import { eliminarGasto } from "@/lib/acciones/catalogos";
 import { camiones, choferes, gastos } from "@/lib/db/repo";
 import { aIso, mostrarFecha } from "@/lib/logica/fechas";
-import { formatoCRC } from "@/lib/logica/formato";
+import { aNumero, formatoCRC } from "@/lib/logica/formato";
 import { analiticaGasolina, type Barra } from "@/lib/logica/gasolina";
 
 export const metadata: Metadata = { title: "Gasolina" };
+
+const COLUMNAS_GASOLINA: ColumnaTabla[] = [
+  { clave: "fecha", titulo: "Fecha", fija: true, sinSalto: true }, { clave: "boleta", titulo: "Boleta" }, { clave: "camion", titulo: "Camión" }, { clave: "chofer", titulo: "Chofer" },
+  { clave: "combustible", titulo: "Combustible" }, { clave: "litros", titulo: "Litros", alinear: "der" }, { clave: "precio", titulo: "Precio/L", alinear: "der", sinSalto: true }, { clave: "total", titulo: "Total", alinear: "der", sinSalto: true },
+];
 
 function Barras({ titulo, barras, vacio }: { titulo: string; barras: Barra[]; vacio: string }) {
   return (
@@ -59,21 +65,20 @@ export default async function PaginaGasolina({ searchParams }: { searchParams: P
             <Barras titulo="Por mes" barras={a.meses} vacio="Sin fechas válidas." /><Barras titulo="Por tipo de combustible" barras={a.tipos} vacio="Sin datos." />
             <Barras titulo="Por vehículo" barras={a.camiones} vacio="Sin datos." /><Barras titulo="Por chofer" barras={a.choferes} vacio="Sin datos." />
           </div>
-          <div className="table-wrap rounded-2xl border border-line bg-surface card-shadow">
-            <table className="data w-full min-w-[820px] text-left text-sm">
-              <thead className="bg-surface2"><tr><th className="px-4 py-3">Fecha</th><th className="px-4 py-3">Boleta</th><th className="px-4 py-3">Camión</th><th className="px-4 py-3">Chofer</th><th className="px-4 py-3">Combustible</th><th className="px-4 py-3">Litros</th><th className="px-4 py-3">Precio/L</th><th className="px-4 py-3">Total</th><th className="px-4 py-3" /></tr></thead>
-              <tbody>
-                {lista.map((g) => (
-                  <tr key={g.id_registro} className="border-t border-line hover:bg-surface2/70">
-                    <td className="whitespace-nowrap px-4 py-3">{mostrarFecha(g.fecha)}</td><td className="px-4 py-3">{g.numeroboleta}</td><td className="px-4 py-3 font-medium">{placas.get(g.id_camion) ?? "—"}</td><td className="px-4 py-3">{nombres.get(g.id_chofer) ?? "Sin asignar"}</td>
-                    <td className="px-4 py-3">{g.tipocombustible}</td><td className="px-4 py-3">{g.cantidadcomprada}</td><td className="whitespace-nowrap px-4 py-3">{formatoCRC(g.precioporlitro)}</td><td className="whitespace-nowrap px-4 py-3 font-semibold">{formatoCRC(g.montototal)}</td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right"><Link href={`/gasolina/${g.id_registro}/editar`} className="mr-3 text-primary hover:underline">Editar</Link>
-                      <form action={eliminarGasto} className="inline"><input type="hidden" name="id" value={g.id_registro} /><BotonConfirmar mensaje="¿Eliminar esta factura?">Eliminar</BotonConfirmar></form></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <TablaDatos id="gasolina" etiqueta="facturas" columnas={COLUMNAS_GASOLINA} filas={lista.map((g) => ({
+            id: g.id_registro,
+            valores: { fecha: aIso(g.fecha) ?? "", boleta: g.numeroboleta, camion: placas.get(g.id_camion) ?? "", chofer: nombres.get(g.id_chofer) ?? "", combustible: g.tipocombustible, litros: aNumero(g.cantidadcomprada), precio: aNumero(g.precioporlitro), total: aNumero(g.montototal) },
+            celdas: {
+              fecha: mostrarFecha(g.fecha), boleta: g.numeroboleta || "—", camion: <span className="font-medium">{placas.get(g.id_camion) ?? "—"}</span>, chofer: nombres.get(g.id_chofer) ?? "Sin asignar",
+              combustible: g.tipocombustible || "—", litros: g.cantidadcomprada, precio: formatoCRC(g.precioporlitro), total: <span className="font-semibold">{formatoCRC(g.montototal)}</span>,
+            },
+            acciones: (
+              <>
+                <Link href={`/gasolina/${g.id_registro}/editar`} className="text-primary hover:underline">Editar</Link>
+                <form action={eliminarGasto} className="inline"><input type="hidden" name="id" value={g.id_registro} /><BotonConfirmar mensaje="¿Eliminar esta factura?">Eliminar</BotonConfirmar></form>
+              </>
+            ),
+          }))} />
         </>
       ) : <Vacio texto="Todavía no hay facturas de combustible en ese período." href="/gasolina/nuevo" etiqueta="Registrar factura" icono="fuel" />}
     </>

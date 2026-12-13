@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Icono } from "@/components/icono";
 import { BOTON_PRIMARIO, BOTON_SECUNDARIO, Stat, Vacio, cn } from "@/components/ui";
+import { TablaDatos, type ColumnaTabla } from "@/components/tabla-datos";
 import { renovarSeguro } from "@/lib/acciones/catalogos";
 import { camiones, estaciones, gastos, leerConfig, seguros, viajes } from "@/lib/db/repo";
 import { hoyIso, mostrarFecha, semanaIso } from "@/lib/logica/fechas";
@@ -10,6 +11,8 @@ import { resumenAlertas } from "@/lib/logica/alertas";
 import { esEnviado, fechaDe } from "@/lib/logica/viajes";
 
 export const metadata: Metadata = { title: "Tablero" };
+const COLUMNAS_POLIZAS: ColumnaTabla[] = [{ clave: "urgencia", titulo: "Urgencia", fija: true, sinSalto: true }, { clave: "camion", titulo: "Camión" }, { clave: "tipo", titulo: "Tipo" }, { clave: "aseguradora", titulo: "Aseguradora" }, { clave: "vence", titulo: "Vence", sinSalto: true }];
+const COLUMNAS_RECIENTES: ColumnaTabla[] = [{ clave: "fecha", titulo: "Fecha", fija: true, sinSalto: true }, { clave: "ruta", titulo: "Ruta" }, { clave: "contenedor", titulo: "Contenedor" }, { clave: "estado", titulo: "Estado" }];
 const PUNTO: Record<string, string> = { rojo: "bg-red-500", amarillo: "bg-amber-500", verde: "bg-emerald-500", gris: "bg-gray-400" };
 
 export default async function PaginaTablero() {
@@ -64,34 +67,26 @@ export default async function PaginaTablero() {
       <section className="mb-8">
         <div className="mb-3 flex items-end justify-between"><h3 className="font-display text-xl font-semibold">Pólizas activas</h3><Link href="/seguros" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Ver todas <Icono nombre="arrow-right" className="h-3.5 w-3.5" /></Link></div>
         {alertas.todos.length ? (
-          <div className="table-wrap rounded-2xl border border-line bg-surface card-shadow">
-            <table className="data w-full min-w-[640px] text-left text-sm">
-              <thead className="bg-surface2"><tr><th className="px-4 py-3">Urgencia</th><th className="px-4 py-3">Camión</th><th className="px-4 py-3">Tipo</th><th className="px-4 py-3">Aseguradora</th><th className="px-4 py-3">Vence</th><th className="px-4 py-3" /></tr></thead>
-              <tbody>
-                {alertas.todos.map((s) => (
-                  <tr key={s.id_seguro} className="border-t border-line hover:bg-surface2/70">
-                    <td className="px-4 py-3"><span className="inline-flex items-center gap-2"><span className={cn("h-2.5 w-2.5 rounded-full", PUNTO[s.semaforo])} /><span className={cn("text-sm", s.semaforo === "rojo" ? "font-medium text-red-600" : s.semaforo === "amarillo" ? "text-amber-600" : "text-soft")}>{s.urgencia}</span></span></td>
-                    <td className="px-4 py-3 font-medium">{s.placa}</td><td className="px-4 py-3">{s.tiposeguro}</td><td className="px-4 py-3">{s.aseguradora || "—"}</td><td className="px-4 py-3">{s.fecha_fin_txt}</td>
-                    <td className="px-4 py-3 text-right">{s.semaforo !== "verde" && <form action={renovarSeguro} className="inline"><input type="hidden" name="id" value={s.id_seguro} /><button type="submit" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"><Icono nombre="refresh" className="h-3.5 w-3.5" /> Renovar</button></form>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <TablaDatos id="tablero-polizas" simple etiqueta="pólizas" columnas={COLUMNAS_POLIZAS} filas={alertas.todos.map((s) => ({
+            id: s.id_seguro,
+            valores: { urgencia: s.dias ?? 99999, camion: s.placa, tipo: s.tiposeguro, aseguradora: s.aseguradora, vence: s.fechafin ? String(s.fechafin) : "" },
+            celdas: {
+              urgencia: <span className="inline-flex items-center gap-2"><span className={cn("h-2.5 w-2.5 rounded-full", PUNTO[s.semaforo])} /><span className={cn("text-sm", s.semaforo === "rojo" ? "font-medium text-red-600" : s.semaforo === "amarillo" ? "text-amber-600" : "text-soft")}>{s.urgencia}</span></span>,
+              camion: <span className="font-medium">{s.placa}</span>, tipo: s.tiposeguro, aseguradora: s.aseguradora || "—", vence: s.fecha_fin_txt,
+            },
+            acciones: s.semaforo !== "verde" ? <form action={renovarSeguro} className="inline"><input type="hidden" name="id" value={s.id_seguro} /><button type="submit" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"><Icono nombre="refresh" className="h-3.5 w-3.5" /> Renovar</button></form> : undefined,
+          }))} porPagina={50} />
         ) : <Vacio texto="Todavía no hay pólizas. Empiece por cargar los camiones y sus seguros." href="/seguros/nuevo" etiqueta="Registrar póliza" icono="shield" />}
       </section>
 
       {recientes.length > 0 && (
         <section>
           <h3 className="mb-3 font-display text-xl font-semibold">Últimos viajes</h3>
-          <div className="table-wrap rounded-2xl border border-line bg-surface card-shadow">
-            <table className="data w-full min-w-[560px] text-left text-sm">
-              <thead className="bg-surface2"><tr><th className="px-4 py-3">Fecha</th><th className="px-4 py-3">Ruta</th><th className="px-4 py-3">Contenedor</th><th className="px-4 py-3">Estado</th></tr></thead>
-              <tbody>{recientes.map((v) => (
-                <tr key={v.id_viaje} className="border-t border-line"><td className="whitespace-nowrap px-4 py-3">{mostrarFecha(v.fecha ?? v.desde)} · Semana {v.semana}</td><td className="px-4 py-3">{nombres.get(v.id_salida) ?? v.id_salida} → {nombres.get(v.id_llegada) ?? v.id_llegada}</td><td className="px-4 py-3">{v.contenedor || "—"}</td><td className="px-4 py-3">{v.estado}</td></tr>
-              ))}</tbody>
-            </table>
-          </div>
+          <TablaDatos id="tablero-viajes" simple etiqueta="viajes" columnas={COLUMNAS_RECIENTES} filas={recientes.map((v) => ({
+            id: v.id_viaje,
+            valores: { fecha: fechaDe(v) ?? "", ruta: `${nombres.get(v.id_salida) ?? v.id_salida} → ${nombres.get(v.id_llegada) ?? v.id_llegada}` },
+            celdas: { fecha: `${mostrarFecha(v.fecha ?? v.desde)} · Semana ${v.semana}`, ruta: `${nombres.get(v.id_salida) ?? v.id_salida} → ${nombres.get(v.id_llegada) ?? v.id_llegada}`, contenedor: v.contenedor || "—", estado: v.estado },
+          }))} />
         </section>
       )}
     </>

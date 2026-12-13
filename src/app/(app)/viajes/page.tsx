@@ -29,7 +29,7 @@ export default async function PaginaViajes({ searchParams }: { searchParams: Pro
   const personas = new Map(chofs.map((c) => [c.id_chofer, c.nombre]));
 
   const filas: FilaViaje[] = encontrados.map((v) => ({
-    id: v.id_viaje, fecha_txt: mostrarFecha(v.fecha ?? v.desde), semana: v.semana, codigo: v.codigoruta, categoria: v.categoria,
+    id: v.id_viaje, fecha_iso: fechaDe(v) ?? "", precio_num: v.precio, fecha_txt: mostrarFecha(v.fecha ?? v.desde), semana: v.semana, codigo: v.codigoruta, categoria: v.categoria,
     salida: nombres.get(v.id_salida) ?? v.id_salida, llegada: nombres.get(v.id_llegada) ?? v.id_llegada, empresa: v.empresatrabajo,
     precio_txt: v.precio === null ? "—" : formatoMoneda(v.precio, v.moneda || "CRC"), enviada: esEnviado(v), placa: placas.get(v.id_camion) ?? v.id_camion,
     chofer: personas.get(v.id_chofer) ?? v.id_chofer, contenedor: v.contenedor, chasis: v.chasis, guia: v.guiatirmanifiesto, estado: v.estado,

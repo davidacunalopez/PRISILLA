@@ -3,6 +3,7 @@ import { Alerta } from "./ui";
 const OK: Record<string, string> = {
   creado: "Registro guardado correctamente.", actualizado: "Cambios guardados correctamente.", eliminado: "Registro eliminado correctamente.",
   archivado: "Registro archivado. Sigue disponible en el historial.", reactivado: "Registro reactivado y disponible de nuevo.",
+  creado_otro: "Factura guardada. Puede registrar la siguiente.",
   renovado: "Póliza renovada: se cerró el período anterior y se abrió el siguiente.",
 };
 const ERR: Record<string, string> = {

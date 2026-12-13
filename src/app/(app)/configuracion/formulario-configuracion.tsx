@@ -8,7 +8,7 @@ import { enviarCorreoDePrueba, guardarConfiguracion } from "@/lib/acciones/confi
 import type { Config } from "@/lib/db/tipos";
 import type { Estado } from "@/lib/acciones/util";
 
-interface Props { config: Config; estadoCorreo: { smtpListo: boolean; remitente: string; cronListo: boolean }; esAdmin: boolean }
+interface Props { config: Config; estadoCorreo: { smtpListo: boolean; remitente: string; cronListo: boolean; pushListo: boolean }; esAdmin: boolean }
 
 export function FormularioConfiguracion({ config, estadoCorreo, esAdmin }: Props) {
   const { estado, ejecutar, pendiente, formulario } = useAccionConservando(guardarConfiguracion as (p: Estado, f: FormData) => Promise<Estado>);
@@ -43,16 +43,17 @@ export function FormularioConfiguracion({ config, estadoCorreo, esAdmin }: Props
             <label className="block"><span className={ETIQUETA}>Catálogo de empresas</span><textarea name="empresas_trabajo" rows={6} defaultValue={config.empresas_trabajo.join("\n")} className={CLASE_CAMPO} /></label>
           </div>
           <div id="correo" className="mt-6 border-t border-line pt-6">
-            <h3 className="font-display text-lg font-semibold">Notificaciones por correo</h3>
-            <p className="mb-4 mt-1 text-sm text-soft">Avisos automáticos por Gmail: <strong>cada día</strong> si hay pólizas por vencer o vencidas, y un <strong>resumen cada lunes</strong> con las pólizas, los viajes por enviar a la contadora y el cierre de la semana anterior.</p>
+            <h3 className="font-display text-lg font-semibold">Notificaciones</h3>
+            <p className="mb-4 mt-1 text-sm text-soft">Cada persona elige sus propios avisos (pólizas por vencer, recordatorios anticipados, viajes sin enviar, gasolina y resumen semanal) y si los recibe por correo o en el celular desde <strong>Mi cuenta → Notificaciones</strong>. Aquí solo está lo general del servidor.</p>
             <div className="mb-4 flex flex-wrap gap-2 text-xs font-semibold">
               <Insignia tono={estadoCorreo.smtpListo ? "verde" : "amarillo"} className="px-3 py-1">{estadoCorreo.smtpListo ? `Cuenta de envío: ${estadoCorreo.remitente}` : "Falta la cuenta de envío (SMTP_USER y SMTP_PASSWORD)"}</Insignia>
               <Insignia tono={estadoCorreo.cronListo ? "verde" : "amarillo"} className="px-3 py-1">{estadoCorreo.cronListo ? "Envíos programados activos" : "Falta activar los envíos programados (CRON_SECRET y SUPABASE_SERVICE_ROLE_KEY)"}</Insignia>
+              <Insignia tono={estadoCorreo.pushListo ? "verde" : "amarillo"} className="px-3 py-1">{estadoCorreo.pushListo ? "Notificaciones al celular disponibles" : "Notificaciones al celular sin activar (faltan VAPID_PUBLIC_KEY y VAPID_PRIVATE_KEY)"}</Insignia>
             </div>
-            <label className="block"><span className={ETIQUETA}>Quién recibe los avisos (un correo por línea)</span><textarea name="correos_alerta" rows={3} defaultValue={config.correos_alerta.join("\n")} className={CLASE_CAMPO} /></label>
+            <label className="block"><span className={ETIQUETA}>Otros correos sin cuenta en la aplicación (uno por línea)</span><textarea name="correos_alerta" rows={3} defaultValue={config.correos_alerta.join("\n")} className={CLASE_CAMPO} /></label>
             <div className="mt-4 flex flex-wrap gap-4">
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="alerta_diaria" defaultChecked={config.alerta_diaria} className="h-4 w-4 accent-primary" /> Aviso diario de pólizas por vencer</label>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="resumen_semanal" defaultChecked={config.resumen_semanal} className="h-4 w-4 accent-primary" /> Resumen semanal (lunes)</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="alerta_diaria" defaultChecked={config.alerta_diaria} className="h-4 w-4 accent-primary" /> Aviso diario de pólizas (para estos correos)</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="resumen_semanal" defaultChecked={config.resumen_semanal} className="h-4 w-4 accent-primary" /> Resumen semanal del lunes (para estos correos)</label>
             </div>
           </div>
           <button type="submit" disabled={pendiente} className={BOTON_PRIMARIO + " mt-6"}>{pendiente ? "Guardando…" : "Guardar configuración"}</button>

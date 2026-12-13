@@ -4,6 +4,7 @@ import { Alerta, BOTON_SECUNDARIO, EncabezadoPagina, Insignia, Tarjeta } from "@
 import { Icono } from "@/components/icono";
 import { leerConfig, perfilActual } from "@/lib/db/repo";
 import { estadoCorreo } from "@/lib/servicios/notificaciones";
+import { pushListo } from "@/lib/servicios/push";
 import { FormularioConfiguracion } from "./formulario-configuracion";
 
 export const metadata: Metadata = { title: "Configuración" };
@@ -17,7 +18,7 @@ export default async function PaginaConfiguracion({ searchParams }: { searchPara
     <>
       <EncabezadoPagina titulo="Configuración general" subtitulo="Identidad de la aplicación, alertas, catálogos y avisos por correo." />
       {guardado && <Alerta variante="success" mensaje="Configuración guardada correctamente." />}
-      <FormularioConfiguracion config={config} estadoCorreo={{ smtpListo: correo.smtpListo, remitente: correo.remitente, cronListo: correo.cronListo }} esAdmin={perfil?.rol === "admin"} />
+      <FormularioConfiguracion config={config} estadoCorreo={{ smtpListo: correo.smtpListo, remitente: correo.remitente, cronListo: correo.cronListo, pushListo: pushListo() }} esAdmin={perfil?.rol === "admin"} />
       <div className="mt-6" />
       <Tarjeta className="max-w-3xl">
         <div className="flex flex-wrap items-center justify-between gap-4">

@@ -23,6 +23,7 @@ Ver [`.env.example`](.env.example). En Vercel: *Settings → Environment Variabl
 | `CRON_SECRET` | Protege `/api/cron/*`; Vercel lo envía como `Authorization: Bearer`. |
 | `SMTP_USER`, `SMTP_PASSWORD` (+ `SMTP_HOST`, `SMTP_PORT`, `ALERT_EMAIL_FROM`, `ALERT_EMAIL_TO`) | Correos (contraseña de **aplicación** de Google). |
 | `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_ENABLED` | Asistente de IA (`GEMINI_ENABLED=true` para activarlo). |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (+ `VAPID_SUBJECT`) | Notificaciones al celular (Web Push). Se generan una vez con `npx web-push generate-vapid-keys`. Sin ellas solo se envía correo. |
 | `APP_URL` | Opcional: enlaces de recuperación de contraseña y correos. |
 
 ## Desarrollo
@@ -42,13 +43,28 @@ Tablero (semáforo de pólizas) · Viajes (bitácora, filtros, exportar Excel/CS
 
 Reglas que se mantienen de la versión anterior: A → B y B → A son rutas distintas; varias rutas pueden compartir código; un viaje solo se guarda si su ruta existe con código y precio; camiones, choferes y estaciones se archivan, no se borran; la IA **nunca** guarda nada sin confirmación explícita.
 
+## Notificaciones
+
+Cada persona elige sus avisos en **Mi cuenta → Notificaciones** y los recibe por correo, en el celular o ambos. Una sola tarea diaria (7:00 a. m., hora de Costa Rica) reparte a cada quien **un solo mensaje** con lo que le toque ese día, y no envía nada si no hay novedades:
+
+| Aviso | Cuándo | Se puede ajustar |
+| --- | --- | --- |
+| Pólizas por vencer | Cada día mientras estén en rojo | Umbral rojo (Configuración) |
+| Recordatorios anticipados | Solo el día en que faltan exactamente N días | Los días (por defecto 30, 15, 7 y 1) |
+| Pólizas vencidas sin renovar | Pólizas vencidas que siguen «Activo» | Repetir cada N días |
+| Viajes sin enviar | Pendientes de hace N días o más | N y cada cuántos días repetir |
+| Gasolina | Resumen mensual y alerta de factura alta | Día del mes y % sobre el promedio |
+| Resumen semanal | Los lunes | Activar o no |
+
+Las preferencias viven en `preferencias_avisos` y los dispositivos del celular en `suscripciones_push` (ver `supabase/migrations/20261213000000_avisos_por_persona.sql`; cada persona solo ve lo suyo por RLS). Los correos de la lista de Configuración que no tienen cuenta siguen recibiendo el aviso diario y el resumen semanal. En iPhone las notificaciones solo funcionan con la app instalada (Compartir → Agregar a pantalla de inicio).
+
 ## Acceso y roles
 
 Inicio de sesión con correo y contraseña de Supabase Auth. Solo entran quienes tienen una fila activa en `perfiles` (`admin` u `operadora`). El administrador crea y desactiva perfiles en **Usuarios**. Recuperación y cambio de contraseña desde la app.
 
 ## Despliegue en Vercel
 
-`vercel.json` declara `framework: nextjs` y dos cron: `/api/cron/diaria` (13:00 UTC) y `/api/cron/semanal` (lunes 12:00 UTC). Con esta rama conectada, Vercel crea una **vista previa** por cada push; para producción hay que hacer merge a `main` (ver el plan de corte abajo).
+`vercel.json` declara `framework: nextjs` y una tarea diaria: `/api/cron/diaria` (13:00 UTC = 7:00 a. m. en Costa Rica). Con esta rama conectada, Vercel crea una **vista previa** por cada push; para producción hay que hacer merge a `main` (ver el plan de corte abajo).
 
 ## Plan de corte desde la versión Python
 

@@ -8,17 +8,17 @@ import { esEnviado, fechaDe } from "@/lib/logica/viajes";
 export interface Correo { asunto: string; texto: string; html: string }
 export interface DatosAviso { seguros: Seguro[]; camiones: Camion[]; viajes: Viaje[]; gastos: Gasto[]; config: Config; hoy: string }
 
-const esc = (t: unknown) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+export const esc = (t: unknown) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 export const enlaceApp = () => (process.env.APP_URL?.trim() || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "")).replace(/\/$/, "");
 
-function marco(nombreApp: string, titulo: string, cuerpo: string): string {
+export function marco(nombreApp: string, titulo: string, cuerpo: string): string {
   const url = enlaceApp();
   const boton = url ? `<p style='margin:24px 0 0'><a href='${esc(url)}' style='background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600'>Abrir la aplicación</a></p>` : "";
   return `<div style='font-family:Arial,Helvetica,sans-serif;color:#1c1917;max-width:680px'><h2 style='margin:0 0 4px'>${esc(nombreApp)}</h2><p style='margin:0 0 20px;color:#78716c'>${esc(titulo)}</p>${cuerpo}${boton}<p style='color:#a8a29e;font-size:12px;margin-top:28px'>Correo automático de ${esc(nombreApp)}. No responder.</p></div>`;
 }
 
-function tablaPolizas(items: SeguroAlerta[]): string {
+export function tablaPolizas(items: SeguroAlerta[]): string {
   const colores: Record<string, string> = { rojo: "#b42318", amarillo: "#b45309", verde: "#1b7a4e" };
   const celda = "padding:8px;border-bottom:1px solid #eee";
   const cab = "text-align:left;padding:8px;border-bottom:2px solid #1c1917";
@@ -108,6 +108,7 @@ export async function enviarCorreo(c: Correo, para: string[]): Promise<{ ok: boo
   }
 }
 
-export const TAREAS = ["diaria", "semanal"] as const;
+/** Una sola tarea diaria: reparte a cada persona lo que le toca hoy (diario, anticipado, viajes, gasolina y, los lunes, el resumen). */
+export const TAREAS = ["diaria"] as const;
 export type Tarea = (typeof TAREAS)[number];
 export const hoyDeLaTarea = () => hoyIso();

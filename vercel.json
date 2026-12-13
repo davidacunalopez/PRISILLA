@@ -2,7 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "crons": [
-    { "path": "/api/cron/diaria", "schedule": "0 13 * * *" },
-    { "path": "/api/cron/semanal", "schedule": "0 12 * * 1" }
+    {
+      "path": "/api/cron/diaria",
+      "schedule": "0 13 * * *"
+    }
   ]
 }

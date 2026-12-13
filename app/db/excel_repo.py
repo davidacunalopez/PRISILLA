@@ -367,12 +367,16 @@ def mapa_display(hoja: str) -> dict[str, str]:
     }
 
 
+def precargar(hojas: list[str]) -> None:
+    """Solo la nube lee en paralelo; con el libro local no hace nada."""
+
+
 # En la nube (Supabase) las mismas funciones públicas se resuelven contra Postgres: el resto de la app no cambia.
 if EN_LA_NUBE:
     from app.db import supabase_repo as _nube
 
     for _nombre in (
         "leer", "leer_por_id", "siguiente_id", "insertar", "actualizar", "actualizar_varios",
-        "eliminar", "actualizar_e_insertar", "importar_respaldo", "mapa_display", "crear_backup",
+        "eliminar", "actualizar_e_insertar", "importar_respaldo", "mapa_display", "crear_backup", "precargar",
     ):
         globals()[_nombre] = getattr(_nube, _nombre)

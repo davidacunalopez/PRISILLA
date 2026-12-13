@@ -13,8 +13,10 @@ de negocio no cambia.
 
 from __future__ import annotations
 
+import contextvars
 import math
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 
 from app.db import supabase_client as sb
@@ -40,6 +42,40 @@ TIPOS = {
 
 PAGINA = 1000  # PostgREST devuelve como máximo 1000 filas por llamada
 INTENTOS_ID = 6
+
+
+# Memoria de lecturas de UNA petición: una tabla se pide a la base una sola vez aunque varios servicios la lean,
+# y se invalida en cuanto esa misma petición escribe en ella. Sin memoria activa (scripts, cron) todo se lee directo.
+_memo: contextvars.ContextVar[dict | None] = contextvars.ContextVar("memo_lecturas", default=None)
+
+
+def iniciar_memo():
+    return _memo.set({})
+
+
+def terminar_memo(marca) -> None:
+    _memo.reset(marca)
+
+
+def _invalidar(hoja: str) -> None:
+    memo = _memo.get()
+    if memo is not None:
+        memo.pop(hoja, None)
+
+
+def precargar(hojas: list[str]) -> None:
+    """Pide varias tablas A LA VEZ (en vez de una tras otra) y las deja en la memoria de la petición."""
+    memo = _memo.get()
+    if memo is None:
+        return
+    pendientes = [h for h in dict.fromkeys(hojas) if h not in memo]
+    if len(pendientes) < 2:
+        return  # una sola tabla: leer() la pedirá cuando haga falta
+    with ThreadPoolExecutor(max_workers=len(pendientes)) as pool:
+        # copy_context(): los hilos ven el token del usuario y la misma memoria.
+        futuros = [pool.submit(contextvars.copy_context().run, leer, h) for h in pendientes]
+        for futuro in futuros:
+            futuro.result()
 
 
 def tabla_de(hoja: str) -> str:
@@ -108,6 +144,17 @@ def importar_respaldo(contenido: bytes):
 
 
 def leer(hoja: str) -> list[dict]:
+    memo = _memo.get()
+    if memo is not None and hoja in memo:
+        return [dict(f) for f in memo[hoja]]  # copias: quien llama puede modificar sus filas
+    filas = _leer_de_la_base(hoja)
+    if memo is not None:
+        memo[hoja] = filas
+        return [dict(f) for f in filas]
+    return filas
+
+
+def _leer_de_la_base(hoja: str) -> list[dict]:
     tabla = tabla_de(hoja)
     filas: list[dict] = []
     desplazamiento = 0
@@ -130,6 +177,10 @@ def leer(hoja: str) -> list[dict]:
 
 
 def leer_por_id(hoja: str, id_valor: str) -> dict | None:
+    memo = _memo.get()
+    if memo is not None and hoja in memo:
+        clave = _id_col(hoja)
+        return next((dict(f) for f in memo[hoja] if str(f.get(clave, "")).strip() == str(id_valor).strip()), None)
     id_col = col_db(_id_col(hoja))
     resultado = sb.rest("GET", tabla_de(hoja), params={"select": "*", id_col: f"eq.{str(id_valor).strip()}", "limit": 1})
     return fila_de_db(hoja, resultado[0]) if resultado else None
@@ -165,6 +216,7 @@ def siguiente_id(hoja: str) -> str:
 
 def insertar(hoja: str, datos: dict) -> dict:
     """Inserta una fila. Si el ID generado ya lo tomó otra petición (llave primaria duplicada) reintenta con el siguiente."""
+    _invalidar(hoja)
     fila = {c: datos.get(c, "") for c in columnas(hoja)}
     id_col = _id_col(hoja)
     id_propio = bool(fila.get(id_col))
@@ -179,6 +231,7 @@ def insertar(hoja: str, datos: dict) -> dict:
                 raise
             ultimo_error = exc
             continue
+        _invalidar(hoja)
         return fila_de_db(hoja, creado[0]) if creado else fila
     raise sb.SupabaseError(f"No se pudo asignar un ID nuevo en {hoja}: {ultimo_error}")
 
@@ -190,6 +243,7 @@ def _cambios_a_db(hoja: str, cambios: dict) -> dict:
 
 
 def actualizar(hoja: str, id_valor: str, datos: dict) -> dict:
+    _invalidar(hoja)
     id_col = col_db(_id_col(hoja))
     cambios = _cambios_a_db(hoja, datos)
     if not cambios:
@@ -209,6 +263,7 @@ def actualizar_varios(hoja: str, cambios_por_id: dict[str, dict]) -> int:
     """Aplica cambios a varias filas. Las que reciben exactamente los mismos valores se actualizan en una sola llamada."""
     if not cambios_por_id:
         return 0
+    _invalidar(hoja)
     id_col = col_db(_id_col(hoja))
     grupos: dict[str, tuple[dict, list[str]]] = defaultdict(lambda: ({}, []))
     for id_valor, cambios in cambios_por_id.items():
@@ -229,6 +284,7 @@ def actualizar_varios(hoja: str, cambios_por_id: dict[str, dict]) -> int:
 
 
 def eliminar(hoja: str, id_valor: str) -> None:
+    _invalidar(hoja)
     id_col = col_db(_id_col(hoja))
     resultado = sb.rest(
         "DELETE", tabla_de(hoja), params={id_col: f"eq.{str(id_valor).strip()}"}, prefer="return=representation"

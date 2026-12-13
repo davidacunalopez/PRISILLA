@@ -338,6 +338,7 @@ def _atajos(q: dict) -> list[dict]:
 
 
 def _pagina_lista(request: Request, q_crudo: dict, **extra):
+    excel_repo.precargar(["Viajes", "Empresas", "Camiones", "Choferes"])
     q, avisos = _limpiar_filtros(q_crudo)
     todas = excel_repo.leer(HOJA)
     encontradas = _filtrar(todas, q)
@@ -435,6 +436,7 @@ REPETIBLES = (
 
 @router.get("/nuevo", response_class=HTMLResponse)
 async def nuevo(request: Request, repetir: str = ""):
+    excel_repo.precargar(["Camiones", "Choferes", "Empresas"])
     templates = request.app.state.templates
     fila = fila_vacia(HOJA)
     fila["Fecha"] = date.today().isoformat()

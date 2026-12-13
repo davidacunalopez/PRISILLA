@@ -31,6 +31,7 @@ def _rutas_visibles() -> list[dict]:
 
 
 def _contexto(request: Request, *, errores: list[str] | None = None, **extra) -> dict:
+    excel_repo.precargar(["Empresas", "Viajes"])
     estaciones = sorted(
         excel_repo.leer("Empresas"),
         key=lambda e: str(e.get("NombreEmpresa") or "").casefold(),

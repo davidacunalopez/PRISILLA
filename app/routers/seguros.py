@@ -56,6 +56,7 @@ def _ctx(request: Request, **extra):
 
 @router.get("", response_class=HTMLResponse)
 async def lista(request: Request, estado: str = "Activo"):
+    excel_repo.precargar(["Seguros", "Camiones"])
     templates = request.app.state.templates
     filas = excel_repo.leer(HOJA)
     if estado and estado != "Todos":

@@ -23,6 +23,7 @@ from app.config import EN_LA_NUBE, ROOT, load_config
 from app.db.excel_repo import ExcelBloqueadoError
 from app.db.plantilla_base import asegurar_libro
 from app.db import supabase_client as sb
+from app.db import supabase_repo
 from app.db.supabase_client import SupabaseError
 from app.routers import acceso, camiones, choferes, configuracion, cron, dashboard, empresas, gasolina, ia, rutas, seguros, usuarios, viajes
 from app.services import auth
@@ -34,6 +35,19 @@ PORT = 8765
 URL = f"http://{HOST}:{PORT}"
 
 APP_DIR = Path(__file__).resolve().parent
+
+
+class EstaticosConCache(StaticFiles):
+    """Archivos estáticos con caché larga: sus URLs llevan ?v=<fecha>, así que cambian cuando el archivo cambia."""
+
+    async def get_response(self, path, scope):
+        respuesta = await super().get_response(path, scope)
+        if respuesta.status_code in (200, 304):
+            versionado = b"v=" in scope.get("query_string", b"")
+            respuesta.headers["Cache-Control"] = (
+                "public, max-age=31536000, s-maxage=31536000, immutable" if versionado else "public, max-age=3600"
+            )
+        return respuesta
 
 
 def crear_app() -> FastAPI:
@@ -87,17 +101,20 @@ def crear_app() -> FastAPI:
             return RedirectResponse(destino, status_code=303)
         request.state.usuario = sesion.correo
         request.state.perfil = sesion.perfil
+        marca_memo = supabase_repo.iniciar_memo() if EN_LA_NUBE else None
         # Desde aquí, cada consulta a la base viaja con el token de esta persona y RLS decide el acceso.
         sb_token = sb.token_actual.set(sesion.acceso)
         try:
             respuesta = await call_next(request)
         finally:
             sb.token_actual.reset(sb_token)
+            if marca_memo is not None:
+                supabase_repo.terminar_memo(marca_memo)
         if cookies_nuevas:
             acceso.poner_cookies(respuesta, sesion, seguro=request.headers.get("x-forwarded-proto") == "https" or request.url.scheme == "https")
         return respuesta
 
-    app.mount("/static", StaticFiles(directory=str(APP_DIR / "static")), name="static")
+    app.mount("/static", EstaticosConCache(directory=str(APP_DIR / "static")), name="static")
     app.include_router(acceso.router)
     app.include_router(cron.router)
     app.include_router(dashboard.router)

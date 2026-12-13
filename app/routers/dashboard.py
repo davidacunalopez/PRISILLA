@@ -15,6 +15,7 @@ router = APIRouter()
 
 @router.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request):
+    excel_repo.precargar(["Seguros", "Camiones", "Viajes", "Gasolina", "Empresas"])
     templates = request.app.state.templates
     alertas = resumen_alertas()
     camiones = excel_repo.leer("Camiones")

@@ -171,6 +171,7 @@ def _ctx(request: Request, **extra):
 
 @router.get("", response_class=HTMLResponse)
 async def lista(request: Request):
+    excel_repo.precargar(["Gasolina", "Camiones", "Choferes"])
     desde = str(request.query_params.get("desde") or "")
     hasta = str(request.query_params.get("hasta") or "")
     originales = _filtrar(excel_repo.leer(HOJA), desde, hasta)

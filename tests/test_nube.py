@@ -142,6 +142,75 @@ class RepositorioSupabaseTest(NubeBase):
                     pass
 
 
+class MemoriaPorPeticionTest(NubeBase):
+    """Una tabla se lee una sola vez por petición, en paralelo con las demás, y se invalida al escribir."""
+
+    def lecturas(self, tabla):
+        return sum(1 for m, t, _ in self.falso.llamadas if m == "GET" and t == tabla)
+
+    def setUp(self):
+        super().setUp()
+        repo.insertar("Camiones", {"Placa": "A1", "Marca": "M", "Estado": "Activo"})
+        self.marca = repo.iniciar_memo()
+        self.falso.llamadas.clear()
+
+    def tearDown(self):
+        repo.terminar_memo(self.marca)
+        super().tearDown()
+
+    def test_leer_repetido_va_una_sola_vez_a_la_base(self):
+        for _ in range(5):
+            repo.leer("Camiones")
+            repo.leer_por_id("Camiones", "CAM-001")
+            repo.mapa_display("Camiones")
+        self.assertEqual(self.lecturas("camiones"), 1)
+
+    def test_quien_llama_puede_modificar_sus_filas_sin_contaminar_a_los_demas(self):
+        repo.leer("Camiones")[0]["Placa"] = "MODIFICADA"
+        self.assertEqual(repo.leer("Camiones")[0]["Placa"], "A1")
+        self.assertEqual(repo.leer_por_id("Camiones", "CAM-001")["Placa"], "A1")
+
+    def test_escribir_invalida_solo_esa_tabla(self):
+        repo.leer("Camiones")
+        repo.leer("Choferes")
+        self.falso.llamadas.clear()
+        repo.insertar("Camiones", {"Placa": "B2", "Marca": "M", "Estado": "Activo"})
+        self.assertEqual([f["Placa"] for f in repo.leer("Camiones")], ["A1", "B2"])  # ve su propia escritura
+        repo.leer("Choferes")
+        self.assertEqual(self.lecturas("choferes"), 0)  # la otra tabla sigue en memoria
+        repo.actualizar("Camiones", "CAM-001", {"Placa": "A9"})
+        self.assertEqual(repo.leer_por_id("Camiones", "CAM-001")["Placa"], "A9")
+        repo.eliminar("Camiones", "CAM-002")
+        self.assertEqual(len(repo.leer("Camiones")), 1)
+        repo.actualizar_varios("Camiones", {"CAM-001": {"Placa": "Z1"}})
+        self.assertEqual(repo.leer("Camiones")[0]["Placa"], "Z1")
+
+    def test_precargar_pide_cada_tabla_una_vez_y_el_resto_sale_de_memoria(self):
+        repo.precargar(["Camiones", "Choferes", "Viajes", "Camiones"])
+        for tabla in ("camiones", "choferes", "viajes"):
+            self.assertEqual(self.lecturas(tabla), 1)
+        for hoja in ("Camiones", "Choferes", "Viajes"):
+            repo.leer(hoja)
+        self.assertEqual(len(self.falso.llamadas), 3)
+
+    def test_los_hilos_de_la_precarga_usan_el_token_de_la_persona(self):
+        sb.token_actual.set("token-de-prueba")
+        repo.terminar_memo(self.marca)
+        self.marca = repo.iniciar_memo()
+        self.falso.llamadas.clear()
+        repo.precargar(["Camiones", "Choferes"])
+        self.assertTrue(all(d["autorizacion"] == "Bearer token-de-prueba" for _, _, d in self.falso.llamadas))
+
+    def test_sin_memoria_activa_cada_lectura_va_a_la_base_y_precargar_no_hace_nada(self):
+        repo.terminar_memo(self.marca)
+        self.marca = repo._memo.set(None)
+        repo.precargar(["Camiones", "Choferes"])
+        self.assertEqual(len(self.falso.llamadas), 0)
+        repo.leer("Camiones")
+        repo.leer("Camiones")
+        self.assertEqual(self.lecturas("camiones"), 2)
+
+
 class ConfiguracionEnLaNubeTest(NubeBase):
     def test_guardar_y_cargar_pasa_por_la_tabla_configuracion(self):
         with patch.object(app_config, "EN_LA_NUBE", True):
@@ -523,6 +592,12 @@ class CelularTest(LibroTemporal):
         self.assertIn("-translate-x-full", html)  # cerrado en celular
         self.assertIn("lg:translate-x-0", html)  # siempre visible en escritorio
         self.assertIn("function cerrarMenu", html)
+
+    def test_estaticos_con_cache_larga_si_llevan_version(self):
+        versionado = self.cliente.get("/static/app.css?v=123")
+        self.assertIn("immutable", versionado.headers["cache-control"])
+        self.assertIn("max-age=31536000", versionado.headers["cache-control"])
+        self.assertEqual(self.cliente.get("/static/manifest.webmanifest").headers["cache-control"], "public, max-age=3600")
 
     def test_se_puede_instalar_como_app(self):
         html = self.cliente.get("/").text

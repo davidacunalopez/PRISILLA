@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   title: { default: "BITACORA", template: "%s · BITACORA" },
   description: "Bitácora de viajes, rutas, gasolina y seguros.",
   manifest: "/manifest.webmanifest",
-  icons: { icon: [{ url: "/logo.svg", type: "image/svg+xml" }, { url: "/logo.png", type: "image/png" }], apple: "/icons/apple-touch-icon.png" },
+  icons: { icon: [{ url: "/icons/favicon-64.png", sizes: "64x64", type: "image/png" }, { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }], apple: "/icons/apple-touch-icon.png" },
   appleWebApp: { capable: true, title: "BITACORA", statusBarStyle: "black-translucent" },
 };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#100f26" };

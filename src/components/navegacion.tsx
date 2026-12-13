@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Logo } from "./logo";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Icono } from "./icono";
@@ -53,8 +54,7 @@ export function Navegacion({ nombreApp, nombreEmpresa, perfil, hijos }: { nombre
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="h-6 w-6" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
         </button>
         <Link href="/" className="flex min-w-0 items-center gap-2">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="" className="h-9 w-9 shrink-0 rounded-xl" />
+          <Logo className="h-9 w-14 rounded-lg" />
           <span className="truncate font-display text-base font-bold">{nombreApp}</span>
         </Link>
         <BotonTema className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 active:bg-white/20" />
@@ -64,8 +64,7 @@ export function Navegacion({ nombreApp, nombreEmpresa, perfil, hijos }: { nombre
         <aside id="menu" className={cn("sidebar-scroll fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col overflow-y-auto bg-gradient-to-b from-[#181a35] to-[#100f26] text-white transition-transform duration-200 lg:sticky lg:top-0 lg:z-auto lg:h-screen lg:w-64 lg:max-w-none lg:shrink-0 lg:translate-x-0", abierto ? "translate-x-0" : "-translate-x-full")}>
           <div className="px-6 pb-5 pt-7">
             <div className="flex items-center gap-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/logo.svg" alt={nombreApp} className="h-12 w-12 shrink-0 rounded-xl shadow-md shadow-black/30" />
+              <Logo alt={nombreApp} className="h-11 w-[4.5rem] rounded-xl shadow-md shadow-black/30" />
               <div className="min-w-0">
                 <h1 className="truncate font-display text-xl font-bold leading-tight text-white">{nombreApp}</h1>
                 <p className="truncate text-xs text-white/50">{nombreEmpresa || "Transportes"}</p>

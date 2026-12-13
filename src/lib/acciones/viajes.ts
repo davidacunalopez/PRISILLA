@@ -10,6 +10,7 @@ import { generarMensajeContadora, type FilaMensaje } from "@/lib/logica/mensajes
 import { limpiarFiltros, filtrarViajes, esEnviado, mapaRutas, prepararViaje, validarViaje, type DatosViaje, resumirViajes } from "@/lib/logica/viajes";
 import { exigirPerfil, texto, type Estado } from "./util";
 import { redactarMensajeConIa } from "@/lib/ia/redactar";
+import { guardarViajeCore } from "@/lib/servicios/viajes-servicio";
 
 export async function guardarViaje(_previo: Estado, f: FormData): Promise<Estado> {
   await exigirPerfil();
@@ -20,27 +21,10 @@ export async function guardarViaje(_previo: Estado, f: FormData): Promise<Estado
     id_chofer: texto(f, "id_chofer"), empresatrabajo: empresa, categoria: texto(f, "categoria"), contenedor: texto(f, "contenedor"),
     chasis: texto(f, "chasis"), guiatirmanifiesto: texto(f, "guiatirmanifiesto"),
   };
-  const [cfg, ests, cams, chofs, original] = await Promise.all([leerConfig(), estaciones(), camiones(), choferes(), id ? leerPorId<Viaje>("viajes", id) : Promise.resolve(null)]);
-  if (id && !original) return { errores: ["Ese viaje ya no existe."] };
-  const { viaje, errores: reglas } = prepararViaje(datos, cfg.rutas_configuradas, original);
-  const errores = [...validarViaje(viaje, { estaciones: new Set(ests.map((e) => e.id_empresa)), camiones: new Set(cams.map((c) => c.id_camion)), choferes: new Set(chofs.map((c) => c.id_chofer)) }), ...reglas];
-  if (errores.length) return { errores };
-
-  if (!cfg.empresas_trabajo.some((e) => e.toLowerCase() === viaje.empresatrabajo.toLowerCase())) await guardarConfig({ empresas_trabajo: [...cfg.empresas_trabajo, viaje.empresatrabajo] });
-  const campos = {
-    fecha: viaje.fecha, desde: viaje.desde, hasta: viaje.hasta, semana: viaje.semana, id_salida: viaje.id_salida, id_llegada: viaje.id_llegada,
-    id_camion: viaje.id_camion, id_chofer: viaje.id_chofer, contenedor: viaje.contenedor, chasis: viaje.chasis, guiatirmanifiesto: viaje.guiatirmanifiesto,
-    codigoruta: viaje.codigoruta, precio: viaje.precio, moneda: viaje.moneda, empresatrabajo: viaje.empresatrabajo, categoria: viaje.categoria,
-  };
-  if (original) {
-    const r = await actualizar("viajes", original.id_viaje, campos);
-    if (r.error) return { errores: [r.error.mensaje] };
-    revalidatePath("/viajes");
-    redirect("/viajes?ok=actualizado");
-  }
-  const r = await insertar<Viaje>("viajes", { ...campos, estado: "Pendiente", fecharegistro: hoyIso(), enviada: false });
-  if (r.error || !r.fila) return { errores: [r.error?.mensaje ?? "No se pudo guardar el viaje."] };
+  const r = await guardarViajeCore(datos, id);
+  if (r.errores.length || !r.fila) return { errores: r.errores };
   revalidatePath("/viajes");
+  if (id) redirect("/viajes?ok=actualizado");
   if (texto(f, "accion_guardar") === "otro") redirect(`/viajes/nuevo?repetir=${r.fila.id_viaje}&ok=creado_otro`);
   redirect("/viajes?ok=creado");
 }

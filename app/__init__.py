@@ -1,1 +1,0 @@
-"""BITACORA — administración de transportes."""

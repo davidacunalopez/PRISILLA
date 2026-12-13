@@ -1,4 +1,0 @@
-# Instalación local en Windows (la usa iniciar_app.bat): nube + servidor y ventana nativa.
--r requirements.txt
-uvicorn>=0.32.0
-pywebview>=5.3

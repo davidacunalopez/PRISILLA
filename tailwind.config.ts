@@ -3,7 +3,7 @@ import type { Config } from "tailwindcss";
 // Mismos colores (variables CSS) que la versión anterior, para que el diseño sea idéntico en claro y oscuro.
 export default {
   darkMode: "class",
-  content: ["./src/**/*.{ts,tsx}"],
+  content: ["./src/**/*.tsx"],
   theme: {
     extend: {
       colors: {

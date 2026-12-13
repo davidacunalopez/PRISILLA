@@ -56,3 +56,9 @@ CLAUDE.local.md
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# --- Next.js ---
+.next/
+next-env.d.ts
+tsconfig.tsbuildinfo
+.vercel/

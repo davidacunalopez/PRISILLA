@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { BotonConfirmar } from "@/components/boton-confirmar";
 import { Icono } from "@/components/icono";
@@ -10,6 +11,7 @@ import { camiones, choferes, gastos } from "@/lib/db/repo";
 import { aIso, mostrarFecha } from "@/lib/logica/fechas";
 import { aNumero, formatoCRC } from "@/lib/logica/formato";
 import { analiticaGasolina, type Barra } from "@/lib/logica/gasolina";
+import { leerParamsTabla, procesarTabla } from "@/lib/logica/tabla";
 
 export const metadata: Metadata = { title: "Gasolina" };
 
@@ -36,14 +38,21 @@ function Barras({ titulo, barras, vacio }: { titulo: string; barras: Barra[]; va
   );
 }
 
-export default async function PaginaGasolina({ searchParams }: { searchParams: Promise<{ desde?: string; hasta?: string; ok?: string; error?: string }> }) {
+export default async function PaginaGasolina({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const q = await searchParams;
   const [gs, cams, chofs] = await Promise.all([gastos(), camiones(), choferes()]);
   const desde = aIso(q.desde) ?? "", hasta = aIso(q.hasta) ?? "";
   const filas = gs.filter((g) => { const f = aIso(g.fecha); return !(desde && f && f < desde) && !(hasta && f && f > hasta); });
   const a = analiticaGasolina(filas, cams, chofs);
   const placas = new Map(cams.map((c) => [c.id_camion, c.placa])), nombres = new Map(chofs.map((c) => [c.id_chofer, c.nombre]));
-  const lista = [...filas].sort((x, y) => (aIso(y.fecha) ?? "").localeCompare(aIso(x.fecha) ?? ""));
+  // Solo la página visible viaja al navegador (los parámetros t_* van en la URL).
+  const params = leerParamsTabla(q, Number((await cookies()).get("bitacora-n-gasolina")?.value) || undefined);
+  const pagina = procesarTabla(filas, params, {
+    valores: (g) => ({ fecha: aIso(g.fecha) ?? "", boleta: g.numeroboleta, camion: placas.get(g.id_camion) ?? "", chofer: nombres.get(g.id_chofer) ?? "", combustible: g.tipocombustible, litros: aNumero(g.cantidadcomprada), precio: aNumero(g.precioporlitro), total: aNumero(g.montototal) }),
+    buscar: (g) => mostrarFecha(g.fecha),
+    ordenPorDefecto: { clave: "fecha", desc: true },
+  });
+  const lista = pagina.items;
   return (
     <>
       <EncabezadoPagina titulo="Gasolina" subtitulo="Facturas de combustible, comparación mensual y participación del gasto." acciones={<Link href="/gasolina/nuevo" className={BOTON_PRIMARIO}><Icono nombre="plus" className="h-4 w-4" /> Nueva factura</Link>} />
@@ -78,7 +87,7 @@ export default async function PaginaGasolina({ searchParams }: { searchParams: P
                 <form action={eliminarGasto} className="inline"><input type="hidden" name="id" value={g.id_registro} /><BotonConfirmar mensaje="¿Eliminar esta factura?">Eliminar</BotonConfirmar></form>
               </>
             ),
-          }))} />
+          }))} servidor={{ total: pagina.total, sinBuscar: pagina.sinBuscar, pagina: pagina.pagina, n: params.n, q: params.q, orden: pagina.orden, desc: pagina.desc }} />
         </>
       ) : <Vacio texto="Todavía no hay facturas de combustible en ese período." href="/gasolina/nuevo" etiqueta="Registrar factura" icono="fuel" />}
     </>

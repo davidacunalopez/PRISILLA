@@ -19,7 +19,7 @@ export default function PaginaRestablecer() {
     <>
       <h2 className="font-display text-xl font-semibold">Elija su contraseña nueva</h2>
       {token === "" ? (
-        <p role="alert" className="mt-4 rounded-xl border border-red-300 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 dark:border-red-900/50 dark:bg-surface2 dark:text-red-400">
+        <p role="alert" className="mt-4 rounded-xl border border-red-300 bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 dark:text-red-400 dark:border-red-900/50 dark:bg-surface2 dark:text-red-400">
           El enlace no es válido o ya venció. <Link href="/olvide" className="underline">Pida uno nuevo</Link>.
         </p>
       ) : (

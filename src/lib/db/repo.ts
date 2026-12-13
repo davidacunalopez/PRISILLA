@@ -20,18 +20,32 @@ export function mensajeDeError(e: { code?: string; message?: string } | null | u
   if (!e) return "Error desconocido.";
   if (e.code === "42501" || /row-level security/i.test(e.message ?? "")) return "No tiene permiso para esta acción.";
   if (e.code === "23505") return "Ya existe un registro con esos datos.";
+  if (e.code === "23503") return e.message || "Ese registro está en uso por otros y no se puede cambiar así.";
+  if (e.code === "23514") return "Algún dato no cumple las reglas (estado, moneda, fechas o montos). Revise el formulario.";
   return e.message || "No se pudo completar la operación.";
 }
 
-/** Lee TODA una tabla (paginada) una sola vez por petición: React la memoriza mientras dura el render. */
+/**
+ * Lee TODA una tabla una sola vez por petición (React la memoriza mientras dura el render). La primera página trae además el
+ * total; si hay más de 1.000 filas el resto se pide EN PARALELO, así el tiempo casi no crece con el tamaño de la tabla.
+ */
 const leerTabla = cache(async (tabla: Tabla): Promise<Fila[]> => {
   const sb = await crearCliente();
-  const filas: Fila[] = [];
-  for (let desde = 0; ; desde += PAGINA) {
-    const { data, error } = await sb.from(tabla).select("*").order("creado_en", { ascending: true }).order(PK[tabla], { ascending: true }).range(desde, desde + PAGINA - 1);
-    if (error) throw new Error(mensajeDeError(error));
-    filas.push(...(data ?? []));
-    if ((data?.length ?? 0) < PAGINA) return filas;
+  const pagina = (desde: number, contar: boolean) => sb.from(tabla).select("*", contar ? { count: "exact" } : undefined).order("creado_en", { ascending: true }).order(PK[tabla], { ascending: true }).range(desde, desde + PAGINA - 1);
+  const primera = await pagina(0, true);
+  if (primera.error) throw new Error(mensajeDeError(primera.error));
+  const filas: Fila[] = [...(primera.data ?? [])];
+  if (filas.length < PAGINA) return filas;
+  if (typeof primera.count === "number") {
+    const resto = await Promise.all(Array.from({ length: Math.max(0, Math.ceil(primera.count / PAGINA) - 1) }, (_, i) => pagina((i + 1) * PAGINA, false)));
+    for (const r of resto) { if (r.error) throw new Error(mensajeDeError(r.error)); filas.push(...(r.data ?? [])); }
+    return filas;
+  }
+  for (let desde = PAGINA; ; desde += PAGINA) { // sin total disponible: de una en una
+    const r = await pagina(desde, false);
+    if (r.error) throw new Error(mensajeDeError(r.error));
+    filas.push(...(r.data ?? []));
+    if ((r.data?.length ?? 0) < PAGINA) return filas;
   }
 });
 
@@ -49,7 +63,19 @@ export async function leerPorId<T = Fila>(tabla: Tabla, id: string): Promise<T |
   return (data as T) ?? null;
 }
 
+/**
+ * ID nuevo («VIA-041»). Sale de un contador de la base de datos que solo avanza: un número borrado nunca se vuelve a usar
+ * (importa porque los IDs aparecen en notas de renovación, enlaces y el historial de la IA). Si la función aún no existe,
+ * se calcula el máximo + 1 como antes.
+ */
 async function siguienteId(tabla: Tabla): Promise<string> {
+  const sb = await crearCliente();
+  const { data, error } = await sb.rpc("siguiente_id", { p_tabla: tabla });
+  if (!error && typeof data === "string" && data) return data;
+  return siguienteIdPorMaximo(tabla);
+}
+
+async function siguienteIdPorMaximo(tabla: Tabla): Promise<string> {
   const sb = await crearCliente();
   const pk = PK[tabla];
   let maximo = 0;
@@ -133,8 +159,33 @@ export const usuarioActual = cache(async (): Promise<{ correo: string } | null> 
   const sb = await crearCliente();
   const { data } = await sb.auth.getClaims();
   const correo = data?.claims?.email;
-  return typeof correo === "string" && correo ? { correo: correo.toLowerCase() } : null;
+  if (!(typeof correo === "string" && correo)) return null;
+  // Con verificación en dos pasos activada, una sesión que aún no escribió el código no cuenta como iniciada.
+  if (data?.claims?.aal !== "aal2" && (await faltaSegundoPaso(sb))) return null;
+  return { correo: correo.toLowerCase() };
 });
+
+/** ¿La sesión existe pero falta el código de la verificación en dos pasos? */
+export const pendienteDeSegundoPaso = cache(async (): Promise<boolean> => {
+  const sb = await crearCliente();
+  const { data } = await sb.auth.getClaims();
+  if (!data?.claims?.email || data.claims.aal === "aal2") return false;
+  return faltaSegundoPaso(sb);
+});
+
+/**
+ * ¿La persona activó la verificación en dos pasos y esta sesión aún no la cumplió? Es una comodidad de la interfaz: quien
+ * decide de verdad es la base de datos (RLS exige aal2). Por eso, si esta consulta falla, nunca debe tumbar el inicio de sesión.
+ */
+export async function faltaSegundoPaso(sb: Awaited<ReturnType<typeof crearCliente>>): Promise<boolean> {
+  try {
+    const { data } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+    return data?.nextLevel === "aal2" && data.currentLevel !== "aal2";
+  } catch (e) {
+    console.error("[mfa] No se pudo comprobar el segundo paso:", (e as Error).message);
+    return false;
+  }
+}
 
 /** Perfil activo de quien tiene la sesión, o null si no tiene (la base de datos también lo exige con RLS). */
 export const perfilActual = cache(async (): Promise<Perfil | null> => {

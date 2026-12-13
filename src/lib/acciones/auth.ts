@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { crearCliente } from "@/lib/supabase/servidor";
 import { authRest, mensajeDeCambio } from "@/lib/supabase/auth-rest";
-import { usuarioActual } from "@/lib/db/repo";
+import { faltaSegundoPaso, usuarioActual } from "@/lib/db/repo";
 import { destinoSeguro, erroresDeClaveNueva } from "@/lib/logica/clave";
 import { texto, type Estado } from "./util";
 
@@ -22,6 +22,8 @@ export async function iniciarSesion(_previo: Estado, f: FormData): Promise<Estad
   // Tener cuenta no basta: hace falta un perfil activo (la base de datos también lo exige con RLS).
   const { data: perfil } = await sb.from("perfiles").select("activo").eq("correo", correo.toLowerCase()).maybeSingle();
   if (!perfil?.activo) { await sb.auth.signOut(); return { errores: [SIN_PERFIL] }; }
+  // Si activó la verificación en dos pasos, la sesión todavía vale poco hasta que escriba el código.
+  if (await faltaSegundoPaso(sb)) redirect(`/login/verificar?siguiente=${encodeURIComponent(destinoSeguro(f.get("siguiente")))}`);
   redirect(destinoSeguro(f.get("siguiente")));
 }
 

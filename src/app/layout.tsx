@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import localFont from "next/font/local";
 import "./globals.css";
 
@@ -16,10 +17,12 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, view
 
 const TEMA = `(function(){try{var s=localStorage.getItem("bitacora-theme");var d=s?s==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;if(d)document.documentElement.classList.add("dark")}catch(_){}})();`;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // El proxy genera un nonce por petición; sin él la política de contenido bloquearía este script del tema.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="es" className={`${inter.variable} ${sora.variable}`} suppressHydrationWarning>
-      <head><script dangerouslySetInnerHTML={{ __html: TEMA }} /></head>
+      <head><script nonce={nonce} dangerouslySetInnerHTML={{ __html: TEMA }} /></head>
       <body className="min-h-screen bg-bg font-sans text-ink antialiased">{children}</body>
     </html>
   );

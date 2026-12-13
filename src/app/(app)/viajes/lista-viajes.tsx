@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useTransition } from "react";
-import { TablaDatos, type ColumnaTabla, type FilaTabla } from "@/components/tabla-datos";
+import { TablaDatos, type ColumnaTabla, type EstadoServidor, type FilaTabla } from "@/components/tabla-datos";
 import { Insignia, InsigniaEstado, cn } from "@/components/ui";
 import { alternarEnviada } from "@/lib/acciones/viajes";
 
@@ -11,7 +11,7 @@ export interface FilaViaje {
   precio_txt: string; enviada: boolean; placa: string; chofer: string; contenedor: string; chasis: string; guia: string; estado: string;
 }
 
-const CATEGORIA = (c: string) => c === "Ruptura" ? "bg-violet-100 text-violet-700 ring-1 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30" : c === "Desvío" ? "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300" : "bg-primary/10 text-primary";
+const CATEGORIA = (c: string) => c === "Ruptura" ? "bg-violet-100 text-violet-700 ring-1 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30" : c === "Desvío" ? "bg-amber-100 text-amber-700 dark:text-amber-400 dark:bg-amber-500/15 dark:text-amber-300" : "bg-primary/10 text-primary";
 const trayecto = (f: FilaViaje) => (f.salida === f.llegada ? f.salida : `${f.salida} → ${f.llegada}`);
 
 function CasillaEnviada({ id, enviada, etiqueta, grande }: { id: string; enviada: boolean; etiqueta: string; grande?: boolean }) {
@@ -62,7 +62,7 @@ function tarjeta(f: FilaViaje) {
   );
 }
 
-export function ListaViajes({ filas }: { filas: FilaViaje[] }) {
+export function ListaViajes({ filas, servidor }: { filas: FilaViaje[]; servidor?: EstadoServidor }) {
   const datos: FilaTabla[] = filas.map((f) => ({
     id: f.id,
     valores: { fecha: f.fecha_iso, semana: f.semana, precio: f.precio_num, enviada: f.enviada ? 1 : 0, ruta: trayecto(f) },
@@ -76,5 +76,5 @@ export function ListaViajes({ filas }: { filas: FilaViaje[] }) {
     acciones: <Link href={`/viajes/${f.id}/editar`} className="text-primary hover:underline">Editar</Link>,
     tarjeta: tarjeta(f),
   }));
-  return <TablaDatos id="viajes" columnas={COLUMNAS} filas={datos} etiqueta="viajes" />;
+  return <TablaDatos id="viajes" columnas={COLUMNAS} filas={datos} etiqueta="viajes" servidor={servidor} />;
 }

@@ -45,13 +45,13 @@ export default async function PaginaTablero() {
             <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary"><Icono nombre="route" className="h-4 w-4" /> Semana {semana} en curso</p>
             <div className="mt-3 flex flex-wrap items-end gap-x-8 gap-y-3">
               <div><p className="font-display text-4xl font-bold leading-none">{deLaSemana.length}</p><p className="mt-1 text-sm text-soft">viaje(s) registrados</p></div>
-              <div><p className={cn("font-display text-4xl font-bold leading-none", pendientes ? "text-accent" : "text-emerald-600")}>{pendientes}</p><p className="mt-1 text-sm text-soft">sin enviar a la contadora</p></div>
+              <div><p className={cn("font-display text-4xl font-bold leading-none", pendientes ? "text-accent" : "text-emerald-600 dark:text-emerald-400")}>{pendientes}</p><p className="mt-1 text-sm text-soft">sin enviar a la contadora</p></div>
               <div><p className="font-display text-2xl font-bold leading-none">{formatoCRC(totalCrc)}{totalUsd > 0 && <> <span className="text-soft">+</span> {formatoUSD(totalUsd)}</>}</p><p className="mt-1 text-sm text-soft">tarifas de la semana</p></div>
             </div>
           </div>
           <div className="flex flex-col items-start gap-2">
             {pendientes ? <Link href="/viajes?enviada=no" className={BOTON_PRIMARIO + " px-5"}>Ver pendientes <Icono nombre="arrow-right" className="h-4 w-4" /></Link>
-              : <span className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-5 py-2.5 text-sm font-semibold text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-500/10 dark:text-emerald-400"><Icono nombre="check-circle" className="h-4 w-4" /> Todo enviado</span>}
+              : <span className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-5 py-2.5 text-sm font-semibold text-emerald-700 dark:text-emerald-400 dark:border-emerald-900/50 dark:bg-emerald-500/10 dark:text-emerald-400"><Icono nombre="check-circle" className="h-4 w-4" /> Todo enviado</span>}
             <p className="text-xs text-soft">Corte: lunes al mediodía</p>
           </div>
         </div>
@@ -71,7 +71,7 @@ export default async function PaginaTablero() {
             id: s.id_seguro,
             valores: { urgencia: s.dias ?? 99999, camion: s.placa, tipo: s.tiposeguro, aseguradora: s.aseguradora, vence: s.fechafin ? String(s.fechafin) : "" },
             celdas: {
-              urgencia: <span className="inline-flex items-center gap-2"><span className={cn("h-2.5 w-2.5 rounded-full", PUNTO[s.semaforo])} /><span className={cn("text-sm", s.semaforo === "rojo" ? "font-medium text-red-600" : s.semaforo === "amarillo" ? "text-amber-600" : "text-soft")}>{s.urgencia}</span></span>,
+              urgencia: <span className="inline-flex items-center gap-2"><span className={cn("h-2.5 w-2.5 rounded-full", PUNTO[s.semaforo])} /><span className={cn("text-sm", s.semaforo === "rojo" ? "font-medium text-red-600 dark:text-red-400" : s.semaforo === "amarillo" ? "text-amber-600 dark:text-amber-400" : "text-soft")}>{s.urgencia}</span></span>,
               camion: <span className="font-medium">{s.placa}</span>, tipo: s.tiposeguro, aseguradora: s.aseguradora || "—", vence: s.fecha_fin_txt,
             },
             acciones: s.semaforo !== "verde" ? <form action={renovarSeguro} className="inline"><input type="hidden" name="id" value={s.id_seguro} /><button type="submit" className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"><Icono nombre="refresh" className="h-3.5 w-3.5" /> Renovar</button></form> : undefined,

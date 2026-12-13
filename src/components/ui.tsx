@@ -9,7 +9,7 @@ export const CLASE_CAMPO =
 export const CLASE_SELECT = CLASE_CAMPO + " appearance-none pr-9";
 export const ETIQUETA = "mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft";
 export const BOTON_PRIMARIO =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-primary/30 transition hover:-translate-y-0.5 disabled:opacity-60";
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-[rgb(var(--c-primary-ink))] shadow-sm shadow-primary/30 transition hover:-translate-y-0.5 disabled:opacity-60";
 export const BOTON_SECUNDARIO =
   "inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 py-2.5 text-sm font-medium text-ink transition hover:bg-surface2 hover:-translate-y-0.5 disabled:opacity-60";
 export const BOTON_ACENTO =
@@ -30,9 +30,9 @@ export function Tarjeta({ titulo, subtitulo, className, children }: { titulo?: s
 }
 
 const ESTILOS_ALERTA = {
-  success: ["check-circle", "border-emerald-500", "bg-emerald-50 text-emerald-900", "text-emerald-600"],
-  warning: ["alert-triangle", "border-amber-500", "bg-amber-50 text-amber-900", "text-amber-600"],
-  danger: ["x-circle", "border-red-500", "bg-red-50 text-red-900", "text-red-600"],
+  success: ["check-circle", "border-emerald-500", "bg-emerald-50 text-emerald-900", "text-emerald-600 dark:text-emerald-400"],
+  warning: ["alert-triangle", "border-amber-500", "bg-amber-50 text-amber-900", "text-amber-600 dark:text-amber-400"],
+  danger: ["x-circle", "border-red-500", "bg-red-50 text-red-900", "text-red-600 dark:text-red-400"],
   info: ["info", "border-primary", "bg-primary/5 text-ink", "text-primary"],
 } as const;
 
@@ -110,7 +110,7 @@ export function Vacio({ texto, href, etiqueta, icono = "box" }: { texto: string;
   );
 }
 
-const TONOS = { neutral: "text-ink", danger: "text-red-600", warning: "text-amber-600", success: "text-emerald-600", primary: "text-primary" } as const;
+const TONOS = { neutral: "text-ink", danger: "text-red-600 dark:text-red-400", warning: "text-amber-600 dark:text-amber-400", success: "text-emerald-600 dark:text-emerald-400", primary: "text-primary" } as const;
 export function Stat({ etiqueta, valor, pista, tono = "neutral" }: { etiqueta: string; valor: ReactNode; pista?: string; tono?: keyof typeof TONOS }) {
   return (
     <article className="min-w-0 rounded-2xl border border-line bg-surface p-5 card-shadow">

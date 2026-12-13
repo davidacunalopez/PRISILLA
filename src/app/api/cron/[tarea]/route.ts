@@ -23,6 +23,11 @@ async function leerTodo<T>(tabla: string): Promise<T[]> {
   }
 }
 
+/** Deja constancia de cada ejecución para que el administrador vea en la aplicación si algo falló. Nunca debe romper el envío. */
+async function registrarTarea(tarea: string, ok: boolean, detalle: Record<string, unknown>) {
+  try { await crearClienteDeServicio().from("registro_tareas").insert({ tarea, ok, detalle }); } catch { /* la tabla puede no existir todavía */ }
+}
+
 function autorizado(req: NextRequest, secreto: string): boolean {
   const esperado = Buffer.from(`Bearer ${secreto}`);
   const recibido = Buffer.from(req.headers.get("authorization") ?? "");
@@ -64,8 +69,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ tare
         }
       }
     }
-    return NextResponse.json({ ok: resumen.errores.length === 0, ...resumen, mensaje: envios.length ? `Avisos enviados a ${envios.length} persona(s).` : "Hoy no hay avisos para nadie." }, { status: resumen.errores.length && !resumen.correos && !resumen.pushes ? 502 : 200 });
+    const ok = resumen.errores.length === 0;
+    const mensaje = envios.length ? `Avisos enviados a ${envios.length} persona(s).` : "Hoy no hay avisos para nadie.";
+    if (!ok) console.error("[cron] Envío con errores:", JSON.stringify(resumen));
+    await registrarTarea(tarea, ok, { ...resumen, mensaje });
+    return NextResponse.json({ ok, ...resumen, mensaje }, { status: resumen.errores.length && !resumen.correos && !resumen.pushes ? 502 : 200 });
   } catch (e) {
-    return NextResponse.json({ ok: false, mensaje: (e as Error).message }, { status: 503 });
+    const mensaje = (e as Error).message;
+    console.error("[cron] Falló la tarea", tarea, mensaje);
+    await registrarTarea(tarea, false, { mensaje, errores: [mensaje] });
+    return NextResponse.json({ ok: false, mensaje }, { status: 503 });
   }
 }

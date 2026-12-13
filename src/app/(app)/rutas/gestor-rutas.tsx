@@ -131,7 +131,7 @@ function TablaRutas({ rutas, onEditar }: { rutas: RutaAnalizada[]; onEditar: (r:
       acciones: (
         <>
           <button type="button" onClick={() => onEditar(r)} className="text-primary hover:underline">Editar</button>
-          <form action={eliminarRuta} onSubmit={(e) => confirmar(r, e)} className="inline"><input type="hidden" name="salida" value={r.salida_id} /><input type="hidden" name="llegada" value={r.llegada_id} /><button type="submit" className="text-red-600 hover:underline">Eliminar</button></form>
+          <form action={eliminarRuta} onSubmit={(e) => confirmar(r, e)} className="inline"><input type="hidden" name="salida" value={r.salida_id} /><input type="hidden" name="llegada" value={r.llegada_id} /><button type="submit" className="text-red-600 dark:text-red-400 hover:underline">Eliminar</button></form>
         </>
       ),
     })), [rutas, soloCompartidas, soloProblemas, onEditar]);

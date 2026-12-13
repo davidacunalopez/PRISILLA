@@ -1,6 +1,6 @@
-import ExcelJS from "exceljs";
 import { NextResponse, type NextRequest } from "next/server";
 import { camiones, choferes, estaciones, perfilActual, viajes } from "@/lib/db/repo";
+import { crearXlsx } from "@/lib/logica/xlsx";
 import { COLUMNAS_EXPORT, celdasViaje, csvViajes, nombreExport, type FilaExport } from "@/lib/logica/exportar";
 import { fechaDe, filtrarViajes, limpiarFiltros } from "@/lib/logica/viajes";
 
@@ -22,13 +22,6 @@ export async function GET(req: NextRequest) {
   if (q.fmt === "csv") {
     return new NextResponse(csvViajes(filas), { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${nombreExport("csv")}"` } });
   }
-  const libro = new ExcelJS.Workbook();
-  const hoja = libro.addWorksheet("Bitacora", { views: [{ state: "frozen", ySplit: 1 }] });
-  hoja.addRow(COLUMNAS_EXPORT);
-  hoja.getRow(1).eachCell((c) => { c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1A2F28" } }; c.font = { bold: true, color: { argb: "FFF4EFE6" } }; c.alignment = { horizontal: "center" }; });
-  for (const f of filas) hoja.addRow(celdasViaje(f));
-  hoja.columns.forEach((c) => { c.width = 22; });
-  hoja.autoFilter = { from: "A1", to: { row: 1, column: COLUMNAS_EXPORT.length } };
-  const datos = await libro.xlsx.writeBuffer();
-  return new NextResponse(datos as ArrayBuffer, { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${nombreExport("xlsx")}"` } });
+  const datos = crearXlsx("Bitacora", [COLUMNAS_EXPORT, ...filas.map(celdasViaje)]);
+  return new NextResponse(datos as unknown as BodyInit, { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${nombreExport("xlsx")}"` } });
 }

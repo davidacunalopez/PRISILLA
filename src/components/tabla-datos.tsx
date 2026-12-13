@@ -1,14 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { Icono } from "./icono";
 import { CLASE_CAMPO, cn } from "./ui";
 import { normalizar } from "@/lib/logica/formato";
+import { comparar, MAX_POR_PAGINA, PARAMS_TABLA as P, POR_PAGINA, type Valor } from "@/lib/logica/tabla";
 
 /**
  * Tabla estándar de BITACORA. Todas las pantallas con listados la usan: lo único que cambia son las columnas y su contenido.
  * Incluye búsqueda, orden por columna, selector de columnas visibles, filas por página (cualquier número, por defecto 20),
- * contador «INICIO–FIN / TOTAL», paginación y una columna fija de acciones. Las preferencias se recuerdan en este navegador.
+ * contador «INICIO–FIN / TOTAL», paginación y una columna fija de acciones.
+ *
+ * Dos modos:
+ *  - cliente (por defecto): recibe todas las filas y busca/ordena/pagina en el navegador. Para listados chicos.
+ *  - servidor (`servidor`): la pantalla ya filtró y paginó; el navegador solo recibe la página visible y cada cambio
+ *    (búsqueda, orden, página) navega con parámetros en la URL. Para listados que crecen (viajes, gasolina).
+ * En ambos la búsqueda, el orden, la página y las filas por página quedan en la URL (se puede compartir o recargar).
  */
 export interface ColumnaTabla {
   clave: string;
@@ -29,12 +37,12 @@ export interface FilaTabla {
   /** Contenido de cada celda por clave de columna. */
   celdas: Record<string, ReactNode>;
   /** Valor simple para ordenar y buscar (si falta, se usa la celda cuando es texto o número). */
-  valores?: Record<string, string | number | null>;
+  valores?: Record<string, Valor>;
   /** Texto extra que debe encontrar la búsqueda. */
   buscar?: string;
   /** Botones de la fila (Editar, Archivar…): van siempre en la última columna. */
   acciones?: ReactNode;
-  /** Vista de tarjeta para el celular; si todas las filas la traen, en pantallas pequeñas se muestran tarjetas en vez de tabla. */
+  /** Vista de tarjeta para el celular. */
   tarjeta?: ReactNode;
   /** Fila atenuada (por ejemplo, archivada). */
   apagada?: boolean;
@@ -42,13 +50,14 @@ export interface FilaTabla {
   extra?: ReactNode;
 }
 
-interface Preferencias { ocultas?: string[]; mostradas?: string[]; n?: number }
+/** Estado de la tabla cuando el servidor ya filtró y paginó. */
+export interface EstadoServidor { total: number; sinBuscar: number; pagina: number; n: number; q: string; orden: string; desc: boolean }
 
-const POR_DEFECTO = 20;
-const MAXIMO = 5000;
+interface Preferencias { ocultas?: string[]; mostradas?: string[] }
+
 const CALIGN = { izq: "text-left", centro: "text-center", der: "text-right" } as const;
 
-function valorDe(f: FilaTabla, c: ColumnaTabla): string | number | null {
+function valorDe(f: FilaTabla, c: ColumnaTabla): Valor {
   const v = f.valores?.[c.clave];
   if (v !== undefined) return v;
   const celda = f.celdas[c.clave];
@@ -56,16 +65,9 @@ function valorDe(f: FilaTabla, c: ColumnaTabla): string | number | null {
   return typeof celda === "number" ? celda : null;
 }
 
-function comparar(a: string | number | null, b: string | number | null): number {
-  if (a === null || a === "") return b === null || b === "" ? 0 : 1; // vacíos al final
-  if (b === null || b === "") return -1;
-  if (typeof a === "number" && typeof b === "number") return a - b;
-  return String(a).localeCompare(String(b), "es", { numeric: true, sensitivity: "base" });
-}
-
 export function TablaDatos({
-  id, columnas, filas, porPagina = POR_DEFECTO, simple, etiqueta = "filas", barra, vacio,
-  buscar: buscarExterno, onBuscar, ordenInicial, nombreAcciones = "Acciones",
+  id, columnas, filas, porPagina = POR_PAGINA, simple, etiqueta = "filas", barra, vacio,
+  buscar: buscarExterno, onBuscar, ordenInicial, nombreAcciones = "Acciones", servidor,
 }: {
   /** Identificador de la tabla (guarda columnas y filas por página en este navegador). */
   id: string;
@@ -84,29 +86,83 @@ export function TablaDatos({
   onBuscar?: (texto: string) => void;
   ordenInicial?: { clave: string; descendente?: boolean };
   nombreAcciones?: string;
+  servidor?: EstadoServidor;
 }) {
   const clave = `bitacora-tabla-${id}`;
+  const router = useRouter(), pathname = usePathname(), params = useSearchParams();
+  const [navegando, navegar] = useTransition();
+
+  // ---- estado (en modo servidor sale de las props; en modo cliente es local y se refleja en la URL)
   const [buscarLocal, setBuscarLocal] = useState("");
-  const buscar = buscarExterno ?? buscarLocal;
-  const cambiarBuscar = (t: string) => { (onBuscar ?? setBuscarLocal)(t); setPagina(1); };
-  const [orden, setOrden] = useState<{ clave: string; desc: boolean } | null>(ordenInicial ? { clave: ordenInicial.clave, desc: !!ordenInicial.descendente } : null);
-  const [pagina, setPagina] = useState(1);
-  const [n, setN] = useState(porPagina);
-  const [textoN, setTextoN] = useState(String(porPagina));
+  const [ordenLocal, setOrdenLocal] = useState<{ clave: string; desc: boolean } | null>(ordenInicial ? { clave: ordenInicial.clave, desc: !!ordenInicial.descendente } : null);
+  const [paginaLocal, setPaginaLocal] = useState(1);
+  const [nLocal, setNLocal] = useState(porPagina);
+  const [textoBuscar, setTextoBuscar] = useState(servidor?.q ?? "");
+  const [textoN, setTextoN] = useState(String(servidor?.n ?? porPagina));
   const [prefs, setPrefs] = useState<Preferencias>({});
   const menu = useRef<HTMLDetailsElement>(null);
-  // En el celular cada fila se muestra como tarjeta (solo se dibuja una de las dos vistas para no duplicar campos de formulario).
   const [movil, setMovil] = useState(false);
+  const [listo, setListo] = useState(false); // la URL ya se leyó (modo cliente)
+
+  const n = servidor?.n ?? nLocal;
+  const buscar = servidor ? textoBuscar : (buscarExterno ?? buscarLocal);
+  const orden = servidor ? (servidor.orden ? { clave: servidor.orden, desc: servidor.desc } : null) : ordenLocal;
+
+  /** Cambia parámetros de la URL conservando los demás filtros de la pantalla. */
+  const ir = (cambios: Record<string, string | null>) => {
+    const nuevo = new URLSearchParams(params.toString());
+    for (const [k, v] of Object.entries(cambios)) { if (v === null || v === "") nuevo.delete(k); else nuevo.set(k, v); }
+    const qs = nuevo.toString();
+    navegar(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
+  };
+  const guardarN = (v: number) => { try { document.cookie = `bitacora-n-${id}=${v}; path=/; max-age=31536000; samesite=lax`; } catch { /* sin cookies */ } };
+
+  // En el celular cada fila se muestra como tarjeta (solo se dibuja una de las dos vistas para no duplicar campos de formulario).
   useEffect(() => { const m = window.matchMedia("(max-width: 767px)"); const f = () => setMovil(m.matches); f(); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, []);
 
-  // Preferencias guardadas en este navegador (no viajan al servidor).
+  // Preferencias de columnas (solo de este navegador) y, en modo cliente, el estado inicial desde la URL.
   useEffect(() => {
-    try {
-      const g = JSON.parse(localStorage.getItem(clave) || "null") as Preferencias | null;
-      if (g) { setPrefs(g); if (g.n && g.n >= 1) { setN(g.n); setTextoN(String(g.n)); } }
-    } catch { /* sin preferencia */ }
+    try { const g = JSON.parse(localStorage.getItem(clave) || "null") as Preferencias | null; if (g) setPrefs(g); } catch { /* sin preferencia */ }
+    if (!servidor && !simple) {
+      const u = new URLSearchParams(window.location.search);
+      const q = u.get(P.q), o = u.get(P.orden), pg = Number(u.get(P.pagina)), nn = Number(u.get(P.n));
+      if (q && !onBuscar) setBuscarLocal(q);
+      if (o && columnas.some((c) => c.clave === o)) setOrdenLocal({ clave: o, desc: u.get(P.dir) === "desc" });
+      if (Number.isInteger(nn) && nn >= 1) { setNLocal(Math.min(nn, MAX_POR_PAGINA)); setTextoN(String(Math.min(nn, MAX_POR_PAGINA))); }
+      else { const m = document.cookie.match(new RegExp(`bitacora-n-${id}=(\\d+)`)); if (m) { setNLocal(Number(m[1])); setTextoN(m[1]); } }
+      if (Number.isInteger(pg) && pg > 1) setPaginaLocal(pg);
+    }
+    setListo(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clave]);
-  const guardar = (p: Preferencias) => { setPrefs(p); try { localStorage.setItem(clave, JSON.stringify(p)); } catch { /* sin almacenamiento */ } };
+
+  // Modo cliente: refleja el estado en la URL sin recargar la página.
+  useEffect(() => {
+    if (servidor || simple || !listo) return;
+    const u = new URL(window.location.href);
+    const poner = (k: string, v: string | null) => { if (v === null || v === "") u.searchParams.delete(k); else u.searchParams.set(k, v); };
+    poner(P.q, buscar.trim() ? buscar : null); poner(P.orden, ordenLocal?.clave ?? null); poner(P.dir, ordenLocal?.desc ? "desc" : null);
+    poner(P.pagina, paginaLocal > 1 ? String(paginaLocal) : null); poner(P.n, nLocal !== porPagina ? String(nLocal) : null);
+    const destino = u.pathname + (u.search || "") + u.hash;
+    if (destino !== window.location.pathname + window.location.search + window.location.hash) window.history.replaceState(window.history.state, "", destino);
+  }, [servidor, simple, listo, buscar, ordenLocal, paginaLocal, nLocal, porPagina]);
+
+  // Modo servidor: la búsqueda y las filas por página esperan un momento a que termine de teclear.
+  useEffect(() => {
+    if (!servidor || textoBuscar === servidor.q) return;
+    const t = setTimeout(() => ir({ [P.q]: textoBuscar.trim() ? textoBuscar : null, [P.pagina]: null }), 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [textoBuscar]);
+  useEffect(() => {
+    if (!servidor) return;
+    const v = Math.floor(Number(textoN));
+    if (!Number.isFinite(v) || v < 1 || Math.min(v, MAX_POR_PAGINA) === servidor.n) return;
+    const t = setTimeout(() => { const m = Math.min(v, MAX_POR_PAGINA); guardarN(m); ir({ [P.n]: m === POR_PAGINA ? null : String(m), [P.pagina]: null }); }, 450);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [textoN]);
+  useEffect(() => { if (servidor) { setTextoBuscar(servidor.q); setTextoN(String(servidor.n)); } }, [servidor?.q, servidor?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // El selector de columnas se cierra al pulsar fuera.
   useEffect(() => {
@@ -115,56 +171,67 @@ export function TablaDatos({
     return () => document.removeEventListener("mousedown", cerrar);
   }, []);
 
+  const guardar = (p: Preferencias) => { setPrefs(p); try { localStorage.setItem(clave, JSON.stringify(p)); } catch { /* sin almacenamiento */ } };
   const visible = (c: ColumnaTabla) => c.fija || (c.oculta ? !!prefs.mostradas?.includes(c.clave) : !prefs.ocultas?.includes(c.clave));
   const alternar = (c: ColumnaTabla, on: boolean) => {
     const ocultas = new Set(prefs.ocultas ?? []), mostradas = new Set(prefs.mostradas ?? []);
     if (c.oculta) { on ? mostradas.add(c.clave) : mostradas.delete(c.clave); } else { on ? ocultas.delete(c.clave) : ocultas.add(c.clave); }
-    guardar({ ...prefs, ocultas: [...ocultas], mostradas: [...mostradas] });
+    guardar({ ocultas: [...ocultas], mostradas: [...mostradas] });
   };
   const visibles = columnas.filter(visible);
 
-  const resultado = useMemo(() => {
+  // ---- filas a mostrar
+  const cliente = useMemo(() => {
+    if (servidor) return { filas, total: filas.length };
     const t = normalizar(buscar).trim();
     let r = filas;
     if (t) r = r.filter((f) => normalizar([f.buscar ?? "", ...columnas.map((c) => valorDe(f, c) ?? "")].join(" ")).includes(t));
-    const col = orden && columnas.find((c) => c.clave === orden.clave);
-    if (col) r = [...r].sort((a, b) => { const c = comparar(valorDe(a, col), valorDe(b, col)); return orden!.desc ? -c : c; });
-    return r;
-  }, [filas, columnas, buscar, orden]);
+    const col = ordenLocal && columnas.find((c) => c.clave === ordenLocal.clave);
+    if (col) r = [...r].sort((a, b) => { const c = comparar(valorDe(a, col), valorDe(b, col)); return ordenLocal!.desc ? -c : c; });
+    return { filas: r, total: r.length };
+  }, [servidor, filas, columnas, buscar, ordenLocal]);
 
-  const total = resultado.length;
+  const total = servidor ? servidor.total : cliente.total;
+  const sinBuscar = servidor ? servidor.sinBuscar : filas.length;
   const paginas = Math.max(1, Math.ceil(total / n));
-  const actual = Math.min(pagina, paginas);
+  const actual = Math.min(servidor ? servidor.pagina : paginaLocal, paginas);
   const inicio = total === 0 ? 0 : (actual - 1) * n + 1;
   const fin = Math.min(total, actual * n);
-  const pagina_filas = resultado.slice((actual - 1) * n, actual * n);
+  const pagina_filas = servidor ? filas : cliente.filas.slice((actual - 1) * n, actual * n);
   const conTarjetas = filas.length > 0 && filas.every((f) => f.tarjeta);
   const hayAcciones = filas.some((f) => f.acciones);
-  const filtrado = total !== filas.length;
+  const filtrado = total !== sinBuscar;
 
+  const cambiarPagina = (p: number) => { if (servidor) ir({ [P.pagina]: p > 1 ? String(p) : null }); else setPaginaLocal(p); };
+  const cambiarBuscar = (t: string) => { if (servidor) { setTextoBuscar(t); return; } (onBuscar ?? setBuscarLocal)(t); setPaginaLocal(1); };
   const aplicarN = (texto: string) => {
     setTextoN(texto);
+    if (servidor) return; // el servidor lo aplica tras una pausa
     const v = Math.floor(Number(texto));
-    if (Number.isFinite(v) && v >= 1) { const m = Math.min(v, MAXIMO); setN(m); setPagina(1); guardar({ ...prefs, n: m }); }
+    if (Number.isFinite(v) && v >= 1) { const m = Math.min(v, MAX_POR_PAGINA); setNLocal(m); setPaginaLocal(1); guardarN(m); }
   };
-  const ordenar = (c: ColumnaTabla) => { setOrden((o) => (!o || o.clave !== c.clave ? { clave: c.clave, desc: false } : o.desc ? null : { clave: c.clave, desc: true })); setPagina(1); };
+  const ordenar = (c: ColumnaTabla) => {
+    const siguiente = !orden || orden.clave !== c.clave ? { clave: c.clave, desc: false } : orden.desc ? null : { clave: c.clave, desc: true };
+    if (servidor) { ir({ [P.orden]: siguiente?.clave ?? null, [P.dir]: siguiente?.desc ? "desc" : null, [P.pagina]: null }); return; }
+    setOrdenLocal(siguiente); setPaginaLocal(1);
+  };
 
   const paginador = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-soft">
       <span aria-live="polite" className="font-semibold text-ink">{inicio}–{fin} / {total}</span>
-      {filtrado && <span>de {filas.length} en total</span>}
+      {filtrado && <span>de {sinBuscar} en total</span>}
       {paginas > 1 && (
         <span className="inline-flex items-center gap-1">
-          <button type="button" onClick={() => setPagina(actual - 1)} disabled={actual <= 1} aria-label="Página anterior" className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface text-ink hover:bg-surface2 disabled:opacity-40"><Icono nombre="chevron-down" className="h-4 w-4 rotate-90" /></button>
+          <button type="button" onClick={() => cambiarPagina(actual - 1)} disabled={actual <= 1} aria-label="Página anterior" className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface text-ink hover:bg-surface2 disabled:opacity-40"><Icono nombre="chevron-down" className="h-4 w-4 rotate-90" /></button>
           <span className="px-2">Página {actual} de {paginas}</span>
-          <button type="button" onClick={() => setPagina(actual + 1)} disabled={actual >= paginas} aria-label="Página siguiente" className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface text-ink hover:bg-surface2 disabled:opacity-40"><Icono nombre="chevron-down" className="h-4 w-4 -rotate-90" /></button>
+          <button type="button" onClick={() => cambiarPagina(actual + 1)} disabled={actual >= paginas} aria-label="Página siguiente" className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line bg-surface text-ink hover:bg-surface2 disabled:opacity-40"><Icono nombre="chevron-down" className="h-4 w-4 -rotate-90" /></button>
         </span>
       )}
     </div>
   );
 
   return (
-    <div>
+    <div aria-busy={navegando} className={cn(navegando && "opacity-70 transition-opacity")}>
       {!simple && (
         <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="relative min-w-[12rem] flex-1 sm:max-w-sm">
@@ -174,7 +241,7 @@ export function TablaDatos({
           {barra}
           <label className="flex items-center gap-2 text-sm text-soft">
             Filas
-            <input type="number" inputMode="numeric" min={1} max={MAXIMO} value={textoN} onChange={(e) => aplicarN(e.target.value)} onBlur={() => setTextoN(String(n))} aria-label="Filas por página" className={CLASE_CAMPO + " w-20 px-2.5 py-2 text-center"} />
+            <input type="number" inputMode="numeric" min={1} max={MAX_POR_PAGINA} value={textoN} onChange={(e) => aplicarN(e.target.value)} onBlur={() => setTextoN(String(n))} aria-label="Filas por página" className={CLASE_CAMPO + " w-20 px-2.5 py-2 text-center"} />
           </label>
           <details ref={menu} className={cn("relative", conTarjetas && movil && "hidden")}>
             <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-medium text-ink shadow-sm hover:bg-surface2"><Icono nombre="filter" className="h-4 w-4" /> Columnas</summary>
@@ -187,7 +254,7 @@ export function TablaDatos({
       )}
 
       {total === 0 ? (
-        <div className="rounded-2xl border border-dashed border-line bg-surface/60 px-6 py-10 text-center text-sm text-soft">{filas.length === 0 ? (vacio ?? `No hay ${etiqueta}.`) : `Ningún resultado coincide con la búsqueda.`}</div>
+        <div className="rounded-2xl border border-dashed border-line bg-surface/60 px-6 py-10 text-center text-sm text-soft">{sinBuscar === 0 ? (vacio ?? `No hay ${etiqueta}.`) : `Ningún resultado coincide con la búsqueda.`}</div>
       ) : (
         <>
           {movil ? (
@@ -231,7 +298,7 @@ export function TablaDatos({
           )}
         </>
       )}
-      {(total > 0 || filas.length > 0) && (!simple || paginas > 1) && <div className="mt-3">{paginador}</div>}
+      {(total > 0 || sinBuscar > 0) && (!simple || paginas > 1) && <div className="mt-3">{paginador}</div>}
     </div>
   );
 }

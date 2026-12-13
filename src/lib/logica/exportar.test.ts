@@ -25,3 +25,24 @@ describe("exportar", () => {
   });
   it("nombre con marca de tiempo", () => expect(nombreExport("csv", new Date("2026-08-15T10:20:30Z"))).toBe("bitacora_viajes_20260815102030.csv"));
 });
+
+import { strFromU8, unzipSync } from "fflate";
+import { crearXlsx, letraDeColumna } from "./xlsx";
+
+describe("xlsx propio", () => {
+  it("nombra bien las columnas", () => { expect([0, 25, 26, 27, 701, 702].map(letraDeColumna)).toEqual(["A", "Z", "AA", "AB", "ZZ", "AAA"]); });
+  it("genera un libro válido con texto escapado, números y filtro", () => {
+    const zip = unzipSync(crearXlsx("Bitácora", [["Fecha", "Monto"], ["a & <b> \"c\"", 85000.5], ["", null]]));
+    expect(Object.keys(zip).sort()).toEqual(["[Content_Types].xml", "_rels/.rels", "xl/_rels/workbook.xml.rels", "xl/styles.xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml"]);
+    const hoja = strFromU8(zip["xl/worksheets/sheet1.xml"]);
+    expect(hoja).toContain("a &amp; &lt;b&gt; &quot;c&quot;");
+    expect(hoja).toContain("<v>85000.5</v>");
+    expect(hoja).toContain('<autoFilter ref="A1:B3"/>');
+    expect(strFromU8(zip["xl/workbook.xml"])).toContain('name="Bitácora"');
+  });
+  it("las fórmulas llegan como texto, nunca como fórmula", () => {
+    const hoja = strFromU8(unzipSync(crearXlsx("H", [["x"], ["'=1+1"]]))["xl/worksheets/sheet1.xml"]);
+    expect(hoja).toContain("t=\"inlineStr\"");
+    expect(hoja).not.toContain("<f>");
+  });
+});

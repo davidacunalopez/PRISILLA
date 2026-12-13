@@ -1,21 +1,26 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState, useTransition } from "react";
 import { useAccionConservando } from "@/components/usar-accion";
 import { TablaDatos, type ColumnaTabla } from "@/components/tabla-datos";
 import { BOTON_PRIMARIO, CLASE_CAMPO, CLASE_SELECT, ETIQUETA, Errores, Tarjeta } from "@/components/ui";
 import { actualizarPerfil, crearPerfil } from "@/lib/acciones/usuarios";
+import { quitarMfaDe } from "@/lib/acciones/mfa";
 import type { Perfil } from "@/lib/db/tipos";
 import type { Estado } from "@/lib/acciones/util";
 
 /** Formulario de una fila: sus campos viven en otras celdas y se enlazan con el atributo form. */
 function GuardarPerfil({ correo, formId }: { correo: string; formId: string }) {
   const [estado, ejecutar, pendiente] = useActionState(actualizarPerfil as (a: Estado, f: FormData) => Promise<Estado>, { errores: [] });
+  const [mensaje, setMensaje] = useState("");
+  const [quitando, quitar] = useTransition();
   return (
     <form id={formId} action={ejecutar} className="inline-flex flex-col items-end gap-1">
       <input type="hidden" name="correo" value={correo} />
       <button disabled={pendiente} className="rounded-xl border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink transition hover:bg-surface2">{pendiente ? "Guardando…" : "Guardar"}</button>
-      {estado.errores.map((e) => <span key={e} role="alert" className="max-w-[16rem] whitespace-normal text-xs font-medium text-red-600">{e}</span>)}
+      <button type="button" disabled={quitando} onClick={() => { if (confirm(`¿Quitar la verificación en dos pasos de ${correo}? Úselo solo si perdió su teléfono; podrá volver a activarla.`)) quitar(async () => { const r = await quitarMfaDe(correo); setMensaje(r.errores[0] ?? r.ok ?? ""); }); }} className="text-xs text-soft hover:underline">Quitar 2FA</button>
+      {mensaje && <span role="status" className="max-w-[16rem] whitespace-normal text-xs text-soft">{mensaje}</span>}
+      {estado.errores.map((e) => <span key={e} role="alert" className="max-w-[16rem] whitespace-normal text-xs font-medium text-red-600 dark:text-red-400">{e}</span>)}
     </form>
   );
 }

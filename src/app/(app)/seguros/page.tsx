@@ -37,7 +37,7 @@ export default async function PaginaSeguros({ searchParams }: { searchParams: Pr
           buscar: `${s.urgencia} ${s.fecha_fin_txt}`,
           apagada: s.estado !== "Activo",
           celdas: {
-            urgencia: s.estado === "Activo" ? <span className="inline-flex items-center gap-2"><span className={cn("h-2.5 w-2.5 rounded-full", PUNTO[s.semaforo])} /><span className={cn("text-sm", s.semaforo === "rojo" ? "font-medium text-red-600" : s.semaforo === "amarillo" ? "text-amber-600" : "text-soft")}>{s.urgencia}</span></span> : <span className="text-soft">—</span>,
+            urgencia: s.estado === "Activo" ? <span className="inline-flex items-center gap-2"><span className={cn("h-2.5 w-2.5 rounded-full", PUNTO[s.semaforo])} /><span className={cn("text-sm", s.semaforo === "rojo" ? "font-medium text-red-600 dark:text-red-400" : s.semaforo === "amarillo" ? "text-amber-600 dark:text-amber-400" : "text-soft")}>{s.urgencia}</span></span> : <span className="text-soft">—</span>,
             camion: <span className="font-medium">{s.placa}</span>, tipo: s.tiposeguro, aseguradora: s.aseguradora || "—", poliza: s.numeropoliza || "—",
             vigencia: `${mostrarFecha(s.fechainicio)} – ${s.fecha_fin_txt}`, pago: mostrarFecha(s.fechaultimopago) || "—", prima: s.montoprima === null ? "—" : formatoCRC(s.montoprima),
             estado: <Insignia tono={s.estado === "Activo" ? "verde" : "gris"}>{s.estado}</Insignia>,

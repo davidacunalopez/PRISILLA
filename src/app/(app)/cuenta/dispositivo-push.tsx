@@ -69,7 +69,7 @@ export function DispositivoPush({ servidorListo, registrados }: { servidorListo:
           </p>
           {estado === "activo"
             ? <button type="button" onClick={desactivar} disabled={trabajando} className={BOTON_SECUNDARIO}>Desactivar en este dispositivo</button>
-            : <button type="button" onClick={activar} disabled={trabajando} className="inline-flex items-center justify-center rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{trabajando ? "Activando…" : "Activar en este dispositivo"}</button>}
+            : <button type="button" onClick={activar} disabled={trabajando} className="inline-flex items-center justify-center rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-[rgb(var(--c-primary-ink))] disabled:opacity-60">{trabajando ? "Activando…" : "Activar en este dispositivo"}</button>}
         </div>
       )}
       {iphoneSinInstalar && estado !== "no-soportado" && <p className="mt-2 text-xs text-soft">En iPhone solo funciona con la app instalada: Compartir → Agregar a pantalla de inicio, y abrirla desde ese ícono.</p>}

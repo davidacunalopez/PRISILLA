@@ -384,5 +384,182 @@ class InicioDeSesionTest(NubeBase, LibroTemporal):
         self.assertEqual(detras_de_proxy.status_code, 303)
 
 
+class ContrasenaTest(NubeBase, LibroTemporal):
+    """Cambio de contraseña desde Mi cuenta y recuperación por correo."""
+
+    con_token = False
+
+    def setUp(self):
+        NubeBase.setUp(self)
+        LibroTemporal.setUp(self)
+        self.auth = patch.object(auth, "auth_activa", return_value=True)
+        self.auth.start()
+        auth._cache.clear()
+        self.cliente = TestClient(app, follow_redirects=False)
+
+    def tearDown(self):
+        self.auth.stop()
+        LibroTemporal.tearDown(self)
+        NubeBase.tearDown(self)
+
+    def entrar(self, correo="ana@correo.com", clave="clave-buena"):
+        return self.cliente.post("/login", data={"correo": correo, "clave": clave})
+
+    def cambiar(self, actual="clave-buena", nueva="NuevaClave2026", confirmacion=None):
+        return self.cliente.post(
+            "/cuenta/clave", data={"actual": actual, "nueva": nueva, "confirmacion": nueva if confirmacion is None else confirmacion}
+        )
+
+    # --- Mi cuenta ---
+    def test_mi_cuenta_muestra_los_datos_y_exige_sesion(self):
+        self.assertEqual(self.cliente.get("/cuenta").status_code, 303)
+        self.entrar()
+        pagina = self.cliente.get("/cuenta")
+        self.assertEqual(pagina.status_code, 200)
+        for texto in ("Ana", "ana@correo.com", "Operadora", "Cambiar contraseña"):
+            self.assertIn(texto, pagina.text)
+        self.assertIn('href="/cuenta"', self.cliente.get("/viajes").text)  # el nombre del menú lleva a Mi cuenta
+
+    def test_cambio_correcto_y_la_nueva_contrasena_es_la_que_vale(self):
+        self.entrar()
+        r = self.cambiar()
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(r.headers["location"], "/cuenta?ok=clave")
+        self.assertIn("Contraseña cambiada correctamente", self.cliente.get("/cuenta?ok=clave").text)
+        self.cliente.post("/salir")
+        self.assertEqual(self.entrar(clave="clave-buena").status_code, 401)  # la vieja ya no sirve
+        self.assertEqual(self.entrar(clave="NuevaClave2026").status_code, 303)
+
+    def test_pide_la_contrasena_actual_y_la_verifica(self):
+        self.entrar()
+        r = self.cambiar(actual="otra-clave")
+        self.assertEqual(r.status_code, 422)
+        self.assertIn("La contraseña actual no es correcta.", r.text)
+        self.assertEqual(self.falso.cambios_de_clave, [])
+
+    def test_reglas_de_la_contrasena_nueva(self):
+        self.entrar()
+        casos = {
+            "corta1": "al menos 10 caracteres",
+            "soloLetrasLargas": "Combine letras y números",
+            "12345678901": "Combine letras y números",
+            "clave-buena": "distinta de la actual",
+        }
+        for nueva, mensaje in casos.items():
+            r = self.cambiar(nueva=nueva)
+            self.assertEqual(r.status_code, 422, nueva)
+            self.assertIn(mensaje, r.text)
+        self.assertIn("no coincide", self.cambiar(nueva="NuevaClave2026", confirmacion="Otra2026Clave").text)
+        self.assertIn("débil", self.cambiar(nueva="Password12345").text)  # rechazada por Supabase
+        self.assertEqual(self.falso.cambios_de_clave, [])
+
+    def test_las_contrasenas_no_se_guardan_en_la_base_ni_viajan_en_la_url(self):
+        self.entrar()
+        r = self.cambiar()
+        self.assertNotIn("NuevaClave2026", r.headers["location"])
+        self.assertTrue(all("NuevaClave2026" not in str(d) for _, _, d in self.falso.llamadas))
+
+    # --- Olvidé mi contraseña ---
+    def test_olvide_responde_igual_exista_o_no_la_cuenta(self):
+        existe = self.cliente.post("/olvide", data={"correo": "ana@correo.com"})
+        no_existe = self.cliente.post("/olvide", data={"correo": "nadie@correo.com"})
+        self.assertEqual(existe.status_code, no_existe.status_code)
+        self.assertEqual(existe.text, no_existe.text)
+        self.assertIn("Si ese correo tiene una cuenta", existe.text)
+        self.assertEqual([r["correo"] for r in self.falso.recuperaciones], ["ana@correo.com", "nadie@correo.com"])
+
+    def test_el_enlace_de_recuperacion_apunta_a_la_url_publica(self):
+        with patch.dict(os.environ, {"APP_URL": "https://prisilla.vercel.app/"}):
+            self.cliente.post("/olvide", data={"correo": "ana@correo.com"})
+        self.assertEqual(self.falso.recuperaciones[-1]["redirect_to"], "https://prisilla.vercel.app/restablecer")
+        with patch.dict(os.environ, {"APP_URL": ""}):
+            self.cliente.post("/olvide", data={"correo": "ana@correo.com"}, headers={"x-forwarded-proto": "https", "x-forwarded-host": "mi.dominio.com"})
+        self.assertEqual(self.falso.recuperaciones[-1]["redirect_to"], "https://mi.dominio.com/restablecer")
+
+    def test_olvide_no_pide_nada_si_el_correo_es_basura(self):
+        self.cliente.post("/olvide", data={"correo": "sin-arroba"})
+        self.assertEqual(self.falso.recuperaciones, [])
+
+    def test_pantallas_de_recuperacion_son_publicas(self):
+        for ruta in ("/olvide", "/restablecer", "/login"):
+            self.assertEqual(self.cliente.get(ruta).status_code, 200, ruta)
+        self.assertIn("¿Olvidó su contraseña?", self.cliente.get("/login").text)
+
+    # --- Restablecer con el token del correo ---
+    def test_restablecer_con_el_token_del_enlace(self):
+        token = self.falso._emitir("luis@correo.com").json()["access_token"]
+        r = self.cliente.post("/restablecer", data={"token": token, "nueva": "Recuperada2026", "confirmacion": "Recuperada2026"})
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(r.headers["location"], "/login?ok=clave")
+        self.assertIn("Contraseña cambiada", self.cliente.get("/login?ok=clave").text)
+        self.assertEqual(self.entrar("luis@correo.com", "Recuperada2026").status_code, 303)
+
+    def test_restablecer_rechaza_token_invalido_o_clave_floja(self):
+        r = self.cliente.post("/restablecer", data={"token": "falso", "nueva": "Recuperada2026", "confirmacion": "Recuperada2026"})
+        self.assertEqual(r.status_code, 422)
+        self.assertIn("ya no son válidos", r.text)
+        vacio = self.cliente.post("/restablecer", data={"nueva": "Recuperada2026", "confirmacion": "Recuperada2026"})
+        self.assertIn("El enlace no es válido", vacio.text)
+        token = self.falso._emitir("luis@correo.com").json()["access_token"]
+        corta = self.cliente.post("/restablecer", data={"token": token, "nueva": "corta", "confirmacion": "corta"})
+        self.assertEqual(corta.status_code, 422)
+        self.assertEqual(self.falso.cambios_de_clave, [])
+
+    def test_la_pagina_de_restablecer_lee_el_token_del_fragmento_y_lo_borra_de_la_url(self):
+        html = self.cliente.get("/restablecer").text
+        self.assertIn("location.hash", html)
+        self.assertIn("history.replaceState", html)
+        self.assertIn('name="token"', html)
+
+
+class CelularTest(LibroTemporal):
+    """La interfaz funciona en pantallas chicas: menú de cajón, tarjetas, instalable en la pantalla de inicio."""
+
+    def test_menu_de_cajon_y_barra_superior(self):
+        html = self.cliente.get("/").text
+        self.assertIn("viewport-fit=cover", html)
+        self.assertIn('onclick="abrirMenu()"', html)
+        self.assertIn('id="velo-menu"', html)
+        self.assertIn("-translate-x-full", html)  # cerrado en celular
+        self.assertIn("lg:translate-x-0", html)  # siempre visible en escritorio
+        self.assertIn("function cerrarMenu", html)
+
+    def test_se_puede_instalar_como_app(self):
+        html = self.cliente.get("/").text
+        self.assertIn('rel="manifest"', html)
+        self.assertIn('rel="apple-touch-icon"', html)
+        self.assertIn('name="theme-color"', html)
+        manifiesto = self.cliente.get("/static/manifest.webmanifest").json()
+        self.assertEqual((manifiesto["display"], manifiesto["start_url"]), ("standalone", "/"))
+        for icono in manifiesto["icons"]:
+            self.assertEqual(self.cliente.get(icono["src"]).status_code, 200)
+        self.assertEqual(self.cliente.get("/static/apple-touch-icon.png").status_code, 200)
+
+    def test_viajes_muestra_tarjetas_en_celular_y_tabla_en_pantalla_grande(self):
+        a, b, cam, cho = self.estacion("Alfa"), self.estacion("Beta"), self.camion(), self.chofer()
+        self.ruta(a, b, "10", "85000")
+        self.viaje("2026-08-10", a, b, cam, cho, Contenedor="MSKU123")
+        html = self.cliente.get("/viajes").text
+        self.assertIn('class="space-y-3 md:hidden"', html)
+        self.assertIn("hidden overflow-x-auto", html)  # la tabla queda oculta en celular
+        self.assertIn("MSKU123", html)
+        self.assertIn("Filtros y acciones", html)
+
+    def test_los_filtros_activos_dejan_el_panel_abierto_en_celular(self):
+        self.assertIn('id="filtros-cuerpo" class="hidden', self.cliente.get("/viajes").text)
+        self.assertNotIn('id="filtros-cuerpo" class="hidden', self.cliente.get("/viajes?enviada=no").text)
+
+    def test_formularios_con_teclado_correcto_para_celular(self):
+        pagina = self.cliente.get("/login")  # con auth apagada redirige: probamos la plantilla de acceso directamente
+        from app.main import app as aplicacion
+
+        html = aplicacion.state.templates.get_template("login.html").render(
+            request=None, siguiente="/", error="", aviso="", configuracion_general=lambda: {"nombre_app": "B", "nombre_empresa": "T"}, static_version="1"
+        )
+        self.assertIn('inputmode="email"', html)
+        self.assertIn('autocapitalize="none"', html)
+        self.assertIn('autocomplete="current-password"', html)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -71,7 +71,7 @@ def crear_app() -> FastAPI:
         if not auth.auth_activa():
             return await call_next(request)
         ruta = request.url.path
-        if ruta in {"/login", "/salir", "/salud"} or ruta.startswith(("/static/", "/cron/")):  # /cron/ se protege con CRON_SECRET
+        if ruta in {"/login", "/salir", "/salud", "/olvide", "/restablecer"} or ruta.startswith(("/static/", "/cron/")):  # /cron/ se protege con CRON_SECRET
             return await call_next(request)
         sesion, cookies_nuevas = await asyncio.to_thread(
             auth.resolver_sesion,

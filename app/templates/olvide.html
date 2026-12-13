@@ -1,0 +1,16 @@
+{% extends "acceso_base.html" %}
+{% block titulo %}Recuperar contraseña{% endblock %}
+{% block contenido %}
+<h2 class="font-display text-xl font-semibold">Recuperar contraseña</h2>
+{% if enviado %}
+<p role="status" class="mt-4 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-900/50 dark:bg-surface2 dark:text-emerald-400">Si ese correo tiene una cuenta, le enviamos un enlace para elegir una contraseña nueva. Revise también la carpeta de spam; el enlace vence en una hora.</p>
+{% else %}
+<p class="mt-1 text-sm text-soft">Escriba su correo y le enviaremos un enlace para elegir una contraseña nueva.</p>
+<form method="post" action="/olvide" class="mt-5 space-y-4">
+  <label class="block"><span class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-soft">Correo</span>
+    <input name="correo" type="email" required autocomplete="username" autocapitalize="none" inputmode="email" autofocus class="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-ink shadow-sm outline-none focus:border-primary focus:ring-4 focus:ring-primary/15"></label>
+  <button type="submit" class="w-full rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-sm shadow-primary/30 transition hover:-translate-y-0.5">Enviar enlace</button>
+</form>
+{% endif %}
+<p class="mt-4 text-center text-sm"><a href="/login" class="font-semibold text-primary hover:underline">Volver a iniciar sesión</a></p>
+{% endblock %}

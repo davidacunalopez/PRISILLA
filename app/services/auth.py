@@ -203,3 +203,83 @@ def cerrar_sesion(acceso: str) -> None:
         sb.auth("POST", "logout", token=acceso)
     except sb.SupabaseError:
         pass
+
+
+# ------------------------------------------------------------------ contraseñas
+
+CLAVE_MIN = 10
+CLAVE_MAX = 72  # límite de bcrypt, que usa Supabase
+
+
+def errores_de_clave_nueva(clave: str, confirmacion: str, correo: str = "", actual: str = "") -> list[str]:
+    errores = []
+    if len(clave) < CLAVE_MIN:
+        errores.append(f"La contraseña nueva debe tener al menos {CLAVE_MIN} caracteres.")
+    if len(clave) > CLAVE_MAX:
+        errores.append(f"La contraseña nueva no puede pasar de {CLAVE_MAX} caracteres.")
+    if clave != confirmacion:
+        errores.append("La confirmación no coincide con la contraseña nueva.")
+    if actual and clave == actual:
+        errores.append("La contraseña nueva debe ser distinta de la actual.")
+    if correo and clave.strip().lower() == correo.strip().lower():
+        errores.append("La contraseña no puede ser igual al correo.")
+    if clave.isdigit() or clave.isalpha():
+        errores.append("Combine letras y números (o símbolos) para que sea más segura.")
+    return errores
+
+
+def _mensaje_de_cambio(r) -> str:
+    """Traduce el rechazo de Supabase al actualizar la contraseña."""
+    try:
+        codigo = str(r.json().get("error_code") or "")
+    except ValueError:
+        codigo = ""
+    if codigo == "same_password":
+        return "La contraseña nueva debe ser distinta de la actual."
+    if codigo == "weak_password":
+        return "Supabase considera débil esa contraseña (puede estar en listas de contraseñas filtradas). Elija otra."
+    if r.status_code in (401, 403):
+        return "El enlace o la sesión ya no son válidos. Pida un enlace nuevo."
+    return "No se pudo cambiar la contraseña. Intente de nuevo."
+
+
+def cambiar_clave(correo: str, clave_actual: str, clave_nueva: str, confirmacion: str) -> list[str]:
+    """Cambia la contraseña de quien ya inició sesión. Pide la actual de nuevo; devuelve la lista de errores."""
+    errores = errores_de_clave_nueva(clave_nueva, confirmacion, correo, clave_actual)
+    if errores:
+        return errores
+    try:
+        r = sb.auth("POST", "token", params={"grant_type": "password"}, json={"email": correo, "password": clave_actual})
+        if r.status_code != 200:
+            return ["La contraseña actual no es correcta."]
+        r = sb.auth("PUT", "user", json={"password": clave_nueva}, token=r.json()["access_token"])
+    except sb.SupabaseError:
+        return ["No se pudo conectar con el servicio de acceso. Intente de nuevo."]
+    return [] if r.status_code == 200 else [_mensaje_de_cambio(r)]
+
+
+def solicitar_restablecimiento(correo: str, url_destino: str) -> None:
+    """Pide a Supabase que envíe el correo de recuperación. No revela si la cuenta existe ni si falló."""
+    correo = correo.strip()
+    if not correo or "@" not in correo:
+        return
+    try:
+        r = sb.auth("POST", "recover", params={"redirect_to": url_destino}, json={"email": correo})
+        if r.status_code >= 400:
+            logging.getLogger("bitacora.auth").warning("Supabase rechazó el envío de recuperación (%s): %s", r.status_code, r.text[:200])
+    except sb.SupabaseError as exc:
+        logging.getLogger("bitacora.auth").error("No se pudo pedir la recuperación: %s", exc)
+
+
+def restablecer_clave(token: str, clave_nueva: str, confirmacion: str) -> list[str]:
+    """Fija la contraseña nueva con el token que Supabase puso en el enlace del correo."""
+    errores = errores_de_clave_nueva(clave_nueva, confirmacion)
+    if errores:
+        return errores
+    if not token:
+        return ["El enlace no es válido. Pida uno nuevo."]
+    try:
+        r = sb.auth("PUT", "user", json={"password": clave_nueva}, token=token)
+    except sb.SupabaseError:
+        return ["No se pudo conectar con el servicio de acceso. Intente de nuevo."]
+    return [] if r.status_code == 200 else [_mensaje_de_cambio(r)]

@@ -96,6 +96,9 @@ class SupabaseFalso:
             {"correo": "luis@correo.com", "nombre": "Luis", "rol": "admin", "activo": True, "creado_en": "2"},
         ]
         self.tokens_validos: dict[str, str] = {}
+        self.contrasenas_debiles = {"Password12345"}
+        self.cambios_de_clave: list[str] = []
+        self.recuperaciones: list[dict] = []
         self.refresh_validos: dict[str, str] = {}
 
     def pk(self, tabla: str) -> str:
@@ -188,10 +191,26 @@ class SupabaseFalso:
         if ruta == "token" and params.get("grant_type") == "refresh_token":
             correo = self.refresh_validos.get(cuerpo["refresh_token"])
             return self._emitir(correo) if correo else httpx.Response(400, json={"error_description": "bad refresh"})
-        if ruta == "user":
+        if ruta == "user" and request.method == "GET":
             token = request.headers.get("Authorization", "").removeprefix("Bearer ")
             correo = self.tokens_validos.get(token)
             return httpx.Response(200, json={"email": correo}) if correo else httpx.Response(401, json={"msg": "invalid"})
+        if ruta == "user" and request.method == "PUT":
+            token = request.headers.get("Authorization", "").removeprefix("Bearer ")
+            correo = self.tokens_validos.get(token)
+            if not correo:
+                return httpx.Response(401, json={"msg": "invalid", "error_code": "bad_jwt"})
+            nueva = cuerpo["password"]
+            if nueva == self.usuarios[correo]:
+                return httpx.Response(422, json={"error_code": "same_password", "msg": "same"})
+            if nueva in self.contrasenas_debiles:
+                return httpx.Response(422, json={"error_code": "weak_password", "msg": "weak"})
+            self.usuarios[correo] = nueva
+            self.cambios_de_clave.append(correo)
+            return httpx.Response(200, json={"email": correo})
+        if ruta == "recover":
+            self.recuperaciones.append({"correo": cuerpo["email"], "redirect_to": params.get("redirect_to", "")})
+            return httpx.Response(200, json={})
         if ruta == "logout":
             self.tokens_validos.pop(request.headers.get("Authorization", "").removeprefix("Bearer "), None)
             return httpx.Response(204)

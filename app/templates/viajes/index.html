@@ -38,6 +38,11 @@
 {% endif %}
 
 <form id="form-filtros" method="get" action="/viajes" class="mb-5 rounded-2xl border border-line bg-surface p-4 card-shadow">
+  <button type="button" id="alternar-filtros" onclick="alternarFiltros()" aria-expanded="{{ 'true' if filtros else 'false' }}" aria-controls="filtros-cuerpo" class="flex w-full items-center justify-between gap-2 text-left text-sm font-semibold text-ink md:hidden">
+    <span class="inline-flex items-center gap-2">{{ icon("filter", "w-4 h-4") }} Filtros y acciones{% if filtros %} <span class="rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">{{ filtros|length }} activo{{ '' if filtros|length == 1 else 's' }}</span>{% endif %}</span>
+    <span class="text-soft">{{ icon("chevron-down", "w-4 h-4") }}</span>
+  </button>
+  <div id="filtros-cuerpo" class="{{ '' if filtros else 'hidden' }} mt-3 md:mt-0 md:block">
   <div class="mb-3 flex flex-wrap items-center gap-2 text-sm">
     <span class="text-xs font-semibold uppercase tracking-wider text-soft">Atajos</span>
     {% for a in atajos %}<a href="{{ a.href }}" class="rounded-full border px-3 py-1 text-xs font-semibold transition {{ 'border-primary bg-primary/10 text-primary' if a.activo else 'border-line text-ink hover:bg-surface2' }}">{{ a.texto }}</a>{% endfor %}
@@ -148,6 +153,7 @@
       <input form="generar-mensaje-form" type="checkbox" name="usar_ia" value="1" {% if not ia_lista %}disabled{% endif %} class="accent-primary"> Con IA {{ icon("sparkle", "w-3.5 h-3.5 text-accent") }}
     </label>
   </div>
+  </div>
 </form>
 <form id="generar-mensaje-form" method="post" action="/viajes/generar-mensaje" hx-boost="false" class="hidden">
   <input type="hidden" name="query" value="{{ query_export }}">
@@ -156,7 +162,7 @@
 {% if filas %}
 <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
   <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-soft"><span class="font-semibold text-ink">{{ resumen.total }} viaje(s) en el filtro actual.</span> <span>{{ resumen.pendientes }} pendientes</span> <span>{{ resumen.enviados }} enviados</span>{% for t in resumen.totales %}<span class="rounded-full bg-primary/10 px-2.5 py-0.5 font-semibold text-primary">Total {{ t.texto }} {{ t.moneda }}</span>{% endfor %}</p>
-  <details id="selector-columnas" class="relative">
+  <details id="selector-columnas" class="relative hidden md:block">
     <summary class="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-xl border border-line bg-surface px-4 py-2 text-sm font-medium text-ink shadow-sm">{{ icon("filter", "w-4 h-4") }} Columnas</summary>
     <div class="absolute right-0 z-20 mt-2 grid w-64 grid-cols-2 gap-2 rounded-xl border border-line bg-surface p-4 text-sm shadow-xl">
       {% for clave, etiqueta in [('semana','Semana'),('empresa','Empresa'),('camion','Camión'),('chofer','Chofer'),('contenedor','Contenedor'),('chasis','Chasis'),('guia','Guía / TIR'),('estado','Estado')] %}
@@ -165,7 +171,39 @@
     </div>
   </details>
 </div>
-<div class="table-wrap overflow-x-auto rounded-2xl border border-line bg-surface card-shadow">
+<div class="space-y-3 md:hidden">
+  {% for v in filas %}
+  <article class="rounded-2xl border border-line bg-surface p-4 card-shadow">
+    <div class="flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <p class="text-xs text-soft">{{ v.fecha_txt }} · Semana {{ v.Semana }}</p>
+        <p class="mt-0.5 font-semibold leading-snug">{% if v.salida == v.llegada %}{{ v.salida }}{% else %}{{ v.salida }} → {{ v.llegada }}{% endif %}</p>
+      </div>
+      <p class="shrink-0 text-right font-display text-lg font-bold">{{ v.precio_txt }}</p>
+    </div>
+    <div class="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+      <span class="inline-flex rounded-full bg-primary/10 px-2.5 py-1 font-semibold text-primary">Código {{ v.CodigoRuta or "—" }}</span>
+      <span class="inline-flex rounded-full px-2.5 py-1 font-medium {% if v.Categoria == 'Ruptura' %}bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300{% elif v.Categoria == 'Desvío' %}bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300{% else %}bg-primary/10 text-primary{% endif %}">{{ v.Categoria or "Viaje completo" }}</span>
+      {% if v.EmpresaTrabajo %}<span class="inline-flex rounded-full bg-surface2 px-2.5 py-1 text-soft">{{ v.EmpresaTrabajo }}</span>{% endif %}
+    </div>
+    <dl class="mt-3 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+      {% if v.placa %}<div><dt class="text-soft">Camión</dt><dd class="font-medium">{{ v.placa }}</dd></div>{% endif %}
+      {% if v.chofer %}<div><dt class="text-soft">Chofer</dt><dd class="font-medium">{{ v.chofer }}</dd></div>{% endif %}
+      {% if v.Contenedor %}<div><dt class="text-soft">Contenedor</dt><dd class="break-all font-medium">{{ v.Contenedor }}</dd></div>{% endif %}
+      {% if v.GuiaTirManifiesto %}<div><dt class="text-soft">Guía / TIR</dt><dd class="break-all font-medium">{{ v.GuiaTirManifiesto }}</dd></div>{% endif %}
+    </dl>
+    <div class="mt-3 flex items-center justify-between gap-3 border-t border-line pt-3">
+      <form method="post" action="/viajes/{{ v.ID_Viaje }}/enviada" hx-boost="false">
+        <input type="hidden" name="Enviada" value="{{ 'false' if v.Enviada else 'true' }}">
+        <input type="hidden" name="query" value="{{ query_export }}">
+        <label class="flex min-h-[44px] items-center gap-2 text-sm"><input type="checkbox" {% if v.Enviada %}checked{% endif %} onchange="this.form.submit()" class="h-5 w-5 cursor-pointer accent-primary"> {{ "Enviada" if v.Enviada else "Pendiente" }}</label>
+      </form>
+      <a class="inline-flex min-h-[44px] items-center rounded-xl border border-line bg-surface px-4 text-sm font-semibold text-primary" href="/viajes/{{ v.ID_Viaje }}/editar">Editar</a>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+<div class="table-wrap hidden overflow-x-auto rounded-2xl border border-line bg-surface card-shadow md:block">
   <table id="tabla-viajes" class="data viajes-table min-w-[860px] w-full text-left text-sm">
     <thead class="bg-surface2">
       <tr>
@@ -221,6 +259,13 @@
 {{ vacio("No hay viajes con esos filtros.", "/viajes/nuevo", "Registrar viaje", "route") }}
 {% endif %}
 <script src="/static/js/combobox.js?v={{ static_version }}"></script>
+<script>
+  function alternarFiltros() {
+    const cuerpo = document.getElementById('filtros-cuerpo');
+    const abierto = cuerpo.classList.toggle('hidden') === false;
+    document.getElementById('alternar-filtros').setAttribute('aria-expanded', abierto ? 'true' : 'false');
+  }
+</script>
 <script>
   (function () {
     // Filtro «Ruta»: elige salida y llegada a la vez; los selects de «Más filtros» son la fuente del valor.

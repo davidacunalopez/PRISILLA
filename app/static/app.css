@@ -94,3 +94,18 @@ html.dark .theme-icon-moon { display: inline-flex; }
 
 /* El atributo hidden debe ganar siempre a utilidades como flex o grid. */
 [hidden] { display: none !important; }
+
+/* ---- Celular ---- */
+html { -webkit-text-size-adjust: 100%; }
+.barra-movil { padding-top: max(0.5rem, env(safe-area-inset-top)); }
+@media (max-width: 1023px) {
+  /* En iPhone, un campo con menos de 16 px hace zoom al tocarlo. */
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
+  /* Objetivos táctiles cómodos (≥ 44 px). */
+  main button, main a.rounded-xl, main select, main input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]) { min-height: 44px; }
+  main input[type="checkbox"] { width: 1.25rem; height: 1.25rem; }
+  main summary { min-height: 44px; display: flex; align-items: center; }
+  /* Las tablas anchas se desplazan de lado en vez de romper la página. */
+  .table-wrap, main .overflow-x-auto { -webkit-overflow-scrolling: touch; }
+}
+@media (hover: none) { .hover\:-translate-y-0\.5:hover { transform: none; } }

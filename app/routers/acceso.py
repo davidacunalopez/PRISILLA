@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
+
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
@@ -27,7 +30,9 @@ async def pantalla(request: Request, siguiente: str = "/"):
     if not auth.auth_activa():
         return RedirectResponse("/", status_code=303)
     return request.app.state.templates.TemplateResponse(
-        request, "login.html", {"siguiente": _destino_seguro(siguiente), "error": ""}
+        request,
+        "login.html",
+        {"siguiente": _destino_seguro(siguiente), "error": "", "aviso": "Contraseña cambiada. Ya puede entrar con la nueva." if request.query_params.get("ok") == "clave" else ""},
     )
 
 
@@ -41,7 +46,7 @@ async def entrar(request: Request):
         sesion = auth.iniciar_sesion(str(form.get("correo") or ""), str(form.get("clave") or ""))
     except ValueError as exc:
         return request.app.state.templates.TemplateResponse(
-            request, "login.html", {"siguiente": siguiente, "error": str(exc)}, status_code=401
+            request, "login.html", {"siguiente": siguiente, "error": str(exc), "aviso": ""}, status_code=401
         )
     respuesta = RedirectResponse(siguiente, status_code=303)
     poner_cookies(respuesta, sesion, seguro=request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https")
@@ -55,3 +60,76 @@ async def salir(request: Request):
     respuesta.delete_cookie(auth.COOKIE_ACCESO, path="/")
     respuesta.delete_cookie(auth.COOKIE_RENOVAR, path="/")
     return respuesta
+
+
+# ------------------------------------------------------------------ contraseña
+
+def _url_publica(request: Request) -> str:
+    """Dirección pública de la app: APP_URL, el dominio de producción de Vercel o la de la petición."""
+    configurada = os.getenv("APP_URL", "").strip()
+    if configurada:
+        return configurada.rstrip("/")
+    if os.getenv("VERCEL_PROJECT_PRODUCTION_URL"):
+        return f"https://{os.getenv('VERCEL_PROJECT_PRODUCTION_URL')}"
+    esquema = request.headers.get("x-forwarded-proto") or request.url.scheme
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return f"{esquema}://{host}"
+
+
+def _plantilla(request: Request, nombre: str, contexto: dict, estado: int = 200):
+    return request.app.state.templates.TemplateResponse(request, nombre, contexto, status_code=estado)
+
+
+@router.get("/cuenta", response_class=HTMLResponse)
+async def cuenta(request: Request):
+    if not auth.auth_activa():
+        return RedirectResponse("/", status_code=303)
+    return _plantilla(request, "cuenta.html", {"titulo": "Mi cuenta", "activo": "cuenta", "errores": [], "ok": request.query_params.get("ok") == "clave"})
+
+
+@router.post("/cuenta/clave", response_class=HTMLResponse)
+async def cambiar_clave(request: Request):
+    perfil = getattr(request.state, "perfil", None)
+    if perfil is None:
+        return RedirectResponse("/login", status_code=303)
+    form = await request.form()
+    errores = await asyncio.to_thread(
+        auth.cambiar_clave,
+        perfil.correo,
+        str(form.get("actual") or ""),
+        str(form.get("nueva") or ""),
+        str(form.get("confirmacion") or ""),
+    )
+    if errores:
+        return _plantilla(request, "cuenta.html", {"titulo": "Mi cuenta", "activo": "cuenta", "errores": errores, "ok": False}, 422)
+    return RedirectResponse("/cuenta?ok=clave", status_code=303)
+
+
+@router.get("/olvide", response_class=HTMLResponse)
+async def olvide(request: Request):
+    return _plantilla(request, "olvide.html", {"enviado": False})
+
+
+@router.post("/olvide", response_class=HTMLResponse)
+async def olvide_enviar(request: Request):
+    form = await request.form()
+    if auth.auth_activa():
+        await asyncio.to_thread(auth.solicitar_restablecimiento, str(form.get("correo") or ""), f"{_url_publica(request)}/restablecer")
+    # Siempre la misma respuesta: no se revela qué correos tienen cuenta.
+    return _plantilla(request, "olvide.html", {"enviado": True})
+
+
+@router.get("/restablecer", response_class=HTMLResponse)
+async def restablecer(request: Request):
+    return _plantilla(request, "restablecer.html", {"errores": []})
+
+
+@router.post("/restablecer", response_class=HTMLResponse)
+async def restablecer_guardar(request: Request):
+    form = await request.form()
+    errores = await asyncio.to_thread(
+        auth.restablecer_clave, str(form.get("token") or ""), str(form.get("nueva") or ""), str(form.get("confirmacion") or "")
+    )
+    if errores:
+        return _plantilla(request, "restablecer.html", {"errores": errores}, 422)
+    return RedirectResponse("/login?ok=clave", status_code=303)

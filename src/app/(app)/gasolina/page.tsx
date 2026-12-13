@@ -1,0 +1,81 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { BotonConfirmar } from "@/components/boton-confirmar";
+import { Icono } from "@/components/icono";
+import { MensajeOk } from "@/components/mensaje-ok";
+import { BOTON_PRIMARIO, BOTON_SECUNDARIO, CLASE_CAMPO, EncabezadoPagina, ETIQUETA, Stat, Tarjeta, Vacio } from "@/components/ui";
+import { eliminarGasto } from "@/lib/acciones/catalogos";
+import { camiones, choferes, gastos } from "@/lib/db/repo";
+import { aIso, mostrarFecha } from "@/lib/logica/fechas";
+import { formatoCRC } from "@/lib/logica/formato";
+import { analiticaGasolina, type Barra } from "@/lib/logica/gasolina";
+
+export const metadata: Metadata = { title: "Gasolina" };
+
+function Barras({ titulo, barras, vacio }: { titulo: string; barras: Barra[]; vacio: string }) {
+  return (
+    <Tarjeta titulo={titulo}>
+      {barras.length === 0 ? <p className="text-sm text-soft">{vacio}</p> : (
+        <ul className="space-y-3">
+          {barras.map((b) => (
+            <li key={b.etiqueta}>
+              <div className="flex items-baseline justify-between gap-3 text-sm"><span className="truncate font-medium">{b.etiqueta}</span><span className="shrink-0 font-semibold">{b.monto_txt}</span></div>
+              <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-surface2" role="img" aria-label={`${b.etiqueta}: ${b.monto_txt}`}><div className="h-full rounded-full bg-primary" style={{ width: `${b.pct}%` }} /></div>
+              <p className="mt-1 text-xs text-soft">{b.participacion}% del gasto · {b.litros} L · {b.n} factura{b.n === 1 ? "" : "s"} · {b.precio_litro_txt}/L</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Tarjeta>
+  );
+}
+
+export default async function PaginaGasolina({ searchParams }: { searchParams: Promise<{ desde?: string; hasta?: string; ok?: string; error?: string }> }) {
+  const q = await searchParams;
+  const [gs, cams, chofs] = await Promise.all([gastos(), camiones(), choferes()]);
+  const desde = aIso(q.desde) ?? "", hasta = aIso(q.hasta) ?? "";
+  const filas = gs.filter((g) => { const f = aIso(g.fecha); return !(desde && f && f < desde) && !(hasta && f && f > hasta); });
+  const a = analiticaGasolina(filas, cams, chofs);
+  const placas = new Map(cams.map((c) => [c.id_camion, c.placa])), nombres = new Map(chofs.map((c) => [c.id_chofer, c.nombre]));
+  const lista = [...filas].sort((x, y) => (aIso(y.fecha) ?? "").localeCompare(aIso(x.fecha) ?? ""));
+  return (
+    <>
+      <EncabezadoPagina titulo="Gasolina" subtitulo="Facturas de combustible, comparación mensual y participación del gasto." acciones={<Link href="/gasolina/nuevo" className={BOTON_PRIMARIO}><Icono nombre="plus" className="h-4 w-4" /> Nueva factura</Link>} />
+      <MensajeOk ok={q.ok} error={q.error} />
+      <form method="get" className="mb-5 flex flex-wrap items-end gap-3 rounded-2xl border border-line bg-surface p-4 card-shadow">
+        <label className="text-sm"><span className={ETIQUETA}>Desde</span><input type="date" name="desde" defaultValue={desde} className={CLASE_CAMPO} /></label>
+        <label className="text-sm"><span className={ETIQUETA}>Hasta</span><input type="date" name="hasta" defaultValue={hasta} className={CLASE_CAMPO} /></label>
+        <button className={BOTON_PRIMARIO + " px-4"}>Filtrar</button><Link href="/gasolina" className={BOTON_SECUNDARIO}>Limpiar</Link>
+      </form>
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat etiqueta="Gasto total" valor={a.resumen.total_txt} pista={`${a.resumen.facturas} factura(s)`} tono="primary" />
+        <Stat etiqueta="Litros" valor={a.resumen.litros} pista="comprados" />
+        <Stat etiqueta="Precio promedio" valor={a.resumen.precio_promedio_txt} pista="por litro" tono="success" />
+        <Stat etiqueta={a.resumen.ultimo_mes} valor={a.resumen.variacion_mes_txt} pista={`Promedio por factura ${a.resumen.promedio_factura_txt}`} tono={a.resumen.variacion_mes && a.resumen.variacion_mes > 0 ? "warning" : "neutral"} />
+      </div>
+      {filas.length ? (
+        <>
+          <div className="mb-6 grid gap-4 lg:grid-cols-2">
+            <Barras titulo="Por mes" barras={a.meses} vacio="Sin fechas válidas." /><Barras titulo="Por tipo de combustible" barras={a.tipos} vacio="Sin datos." />
+            <Barras titulo="Por vehículo" barras={a.camiones} vacio="Sin datos." /><Barras titulo="Por chofer" barras={a.choferes} vacio="Sin datos." />
+          </div>
+          <div className="table-wrap rounded-2xl border border-line bg-surface card-shadow">
+            <table className="data w-full min-w-[820px] text-left text-sm">
+              <thead className="bg-surface2"><tr><th className="px-4 py-3">Fecha</th><th className="px-4 py-3">Boleta</th><th className="px-4 py-3">Camión</th><th className="px-4 py-3">Chofer</th><th className="px-4 py-3">Combustible</th><th className="px-4 py-3">Litros</th><th className="px-4 py-3">Precio/L</th><th className="px-4 py-3">Total</th><th className="px-4 py-3" /></tr></thead>
+              <tbody>
+                {lista.map((g) => (
+                  <tr key={g.id_registro} className="border-t border-line hover:bg-surface2/70">
+                    <td className="whitespace-nowrap px-4 py-3">{mostrarFecha(g.fecha)}</td><td className="px-4 py-3">{g.numeroboleta}</td><td className="px-4 py-3 font-medium">{placas.get(g.id_camion) ?? "—"}</td><td className="px-4 py-3">{nombres.get(g.id_chofer) ?? "Sin asignar"}</td>
+                    <td className="px-4 py-3">{g.tipocombustible}</td><td className="px-4 py-3">{g.cantidadcomprada}</td><td className="whitespace-nowrap px-4 py-3">{formatoCRC(g.precioporlitro)}</td><td className="whitespace-nowrap px-4 py-3 font-semibold">{formatoCRC(g.montototal)}</td>
+                    <td className="whitespace-nowrap px-4 py-3 text-right"><Link href={`/gasolina/${g.id_registro}/editar`} className="mr-3 text-primary hover:underline">Editar</Link>
+                      <form action={eliminarGasto} className="inline"><input type="hidden" name="id" value={g.id_registro} /><BotonConfirmar mensaje="¿Eliminar esta factura?">Eliminar</BotonConfirmar></form></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : <Vacio texto="Todavía no hay facturas de combustible en ese período." href="/gasolina/nuevo" etiqueta="Registrar factura" icono="fuel" />}
+    </>
+  );
+}

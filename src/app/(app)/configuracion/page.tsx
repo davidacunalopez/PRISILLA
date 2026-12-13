@@ -2,23 +2,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Alerta, BOTON_SECUNDARIO, EncabezadoPagina, Insignia, Tarjeta } from "@/components/ui";
 import { Icono } from "@/components/icono";
-import { leerConfig, perfilActual } from "@/lib/db/repo";
-import { estadoCorreo } from "@/lib/servicios/notificaciones";
-import { pushListo } from "@/lib/servicios/push";
+import { leerConfig } from "@/lib/db/repo";
 import { FormularioConfiguracion } from "./formulario-configuracion";
 
 export const metadata: Metadata = { title: "Configuración" };
 
 export default async function PaginaConfiguracion({ searchParams }: { searchParams: Promise<{ guardado?: string }> }) {
   const { guardado } = await searchParams;
-  const [config, perfil] = await Promise.all([leerConfig(), perfilActual()]);
-  const correo = estadoCorreo(config);
+  const config = await leerConfig();
   const gemini = !!process.env.GEMINI_API_KEY && /^(1|true|yes|si|sí)$/i.test(process.env.GEMINI_ENABLED ?? "");
   return (
     <>
-      <EncabezadoPagina titulo="Configuración general" subtitulo="Identidad de la aplicación, alertas, catálogos y avisos por correo." />
+      <EncabezadoPagina titulo="Configuración general" subtitulo="Identidad de la aplicación, umbrales de alerta y catálogos. Los avisos se eligen en Mi cuenta." />
       {guardado && <Alerta variante="success" mensaje="Configuración guardada correctamente." />}
-      <FormularioConfiguracion config={config} estadoCorreo={{ smtpListo: correo.smtpListo, remitente: correo.remitente, cronListo: correo.cronListo, pushListo: pushListo() }} esAdmin={perfil?.rol === "admin"} />
+      <FormularioConfiguracion config={config} />
       <div className="mt-6" />
       <Tarjeta className="max-w-3xl">
         <div className="flex flex-wrap items-center justify-between gap-4">

@@ -1,4 +1,3 @@
-import type { Config } from "@/lib/db/tipos";
 import { PREFS_POR_DEFECTO, normalizarPrefs, seccionesDelDia, type DatosAvisos, type PrefsAvisos, type SeccionAviso } from "@/lib/logica/avisos";
 import { esc, marco, tablaPolizas, type Correo } from "./notificaciones";
 import type { MensajePush } from "./push";
@@ -35,9 +34,4 @@ export function prepararEnvios(d: DatosAvisos, destinatarios: DestinatarioAvisos
   return out;
 }
 
-/** Quienes reciben correo pero no tienen cuenta (la lista vieja de Configuración) siguen con el aviso diario y el resumen semanal. */
-export function prefsDeCorreoExterno(cfg: Pick<Config, "alerta_diaria" | "resumen_semanal">): PrefsAvisos {
-  const p = normalizarPrefs({});
-  return { ...p, canales: { correo: true, push: false }, diario_rojas: { activo: cfg.alerta_diaria !== false }, sin_renovar: { activo: cfg.alerta_diaria !== false, cada: 1 }, escalonadas: { ...p.escalonadas, activo: false }, viajes_sin_enviar: { ...p.viajes_sin_enviar, activo: false }, gasolina: { ...p.gasolina, activo: false }, resumen_semanal: { activo: cfg.resumen_semanal !== false } };
-}
 export { PREFS_POR_DEFECTO };

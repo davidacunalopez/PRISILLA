@@ -56,7 +56,7 @@ Cada persona elige sus avisos en **Mi cuenta → Notificaciones** y los recibe p
 | Gasolina | Resumen mensual y alerta de factura alta | Día del mes y % sobre el promedio |
 | Resumen semanal | Los lunes | Activar o no |
 
-Las preferencias viven en `preferencias_avisos` y los dispositivos del celular en `suscripciones_push` (ver `supabase/migrations/20261213000000_avisos_por_persona.sql`; cada persona solo ve lo suyo por RLS). Los correos de la lista de Configuración que no tienen cuenta siguen recibiendo el aviso diario y el resumen semanal. En iPhone las notificaciones solo funcionan con la app instalada (Compartir → Agregar a pantalla de inicio).
+Las preferencias viven en `preferencias_avisos` y los dispositivos del celular en `suscripciones_push` (ver `supabase/migrations/20261213000000_avisos_por_persona.sql`; cada persona solo ve lo suyo por RLS). Solo reciben avisos las personas con cuenta activa; todo se configura en Mi cuenta (Configuración ya no tiene opciones de notificaciones). En iPhone las notificaciones solo funcionan con la app instalada (Compartir → Agregar a pantalla de inicio).
 
 ## Acceso y roles
 

@@ -5,7 +5,7 @@ import { CONFIG_POR_DEFECTO } from "@/lib/db/tipos";
 import { crearClienteDeServicio } from "@/lib/supabase/admin";
 import { normalizarPrefs } from "@/lib/logica/avisos";
 import { mostrarFecha } from "@/lib/logica/fechas";
-import { prefsDeCorreoExterno, prepararEnvios } from "@/lib/servicios/avisos";
+import { prepararEnvios } from "@/lib/servicios/avisos";
 import { enviarCorreo, hoyDeLaTarea, TAREAS } from "@/lib/servicios/notificaciones";
 import { enviarPush, pushListo } from "@/lib/servicios/push";
 
@@ -49,11 +49,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ tare
     const datos = { seguros, camiones, viajes, gastos, config, hoy };
     const prefs = new Map(preferencias.map((p) => [p.correo.toLowerCase(), normalizarPrefs(p.valor)]));
     const cuentas = perfiles.filter((p) => p.activo).map((p) => ({ correo: p.correo.toLowerCase(), nombre: p.nombre, prefs: prefs.get(p.correo.toLowerCase()) ?? normalizarPrefs({}) }));
-    // Correos de la lista vieja de Configuración que no tienen cuenta: siguen con el aviso diario y el resumen semanal.
-    const conCuenta = new Set(cuentas.map((c) => c.correo));
-    const externos = (config.correos_alerta ?? []).map((c) => c.toLowerCase()).filter((c) => !conCuenta.has(c)).map((correo) => ({ correo, nombre: correo, prefs: prefsDeCorreoExterno(config) }));
-
-    const envios = prepararEnvios(datos, [...cuentas, ...externos], mostrarFecha(hoy));
+    const envios = prepararEnvios(datos, cuentas, mostrarFecha(hoy));
     const resumen = { personas: envios.length, correos: 0, pushes: 0, errores: [] as string[] };
     for (const e of envios) {
       if (e.prefs.canales.correo) {

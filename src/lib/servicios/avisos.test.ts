@@ -3,7 +3,7 @@ import type { Camion, Seguro, Viaje } from "@/lib/db/tipos";
 import { CONFIG_POR_DEFECTO } from "@/lib/db/tipos";
 import { PREFS_POR_DEFECTO } from "@/lib/logica/avisos";
 import { sumarDias } from "@/lib/logica/fechas";
-import { correoDeAvisos, prefsDeCorreoExterno, prepararEnvios } from "./avisos";
+import { correoDeAvisos, prepararEnvios } from "./avisos";
 
 const HOY = "2026-12-15"; // martes
 const seg = (id: string, dias: number) => ({ id_seguro: id, id_camion: "C1", tiposeguro: "Auto", aseguradora: "INS", estado: "Activo", fechafin: sumarDias(HOY, dias), fechainicio: "2026-01-01" }) as unknown as Seguro;
@@ -28,12 +28,5 @@ describe("avisos por persona", () => {
     expect(e.mail.html).not.toContain("<b>INS</b>");
     expect(e.mail.texto).toContain("POLIZAS POR VENCER".replace("POLIZAS", "PÓLIZAS"));
     expect(correoDeAvisos("X", "hoy", e.secciones).html).toContain("Avisos del hoy");
-  });
-  it("los correos sin cuenta siguen con diario y semanal según Configuración", () => {
-    const p = prefsDeCorreoExterno({ alerta_diaria: false, resumen_semanal: true });
-    expect(p.canales).toEqual({ correo: true, push: false });
-    expect(p.diario_rojas.activo).toBe(false);
-    expect(p.resumen_semanal.activo).toBe(true);
-    expect(p.viajes_sin_enviar.activo).toBe(false);
   });
 });
